@@ -193,7 +193,7 @@ internal fun SkinMiniPreview(
     compact: Boolean = false,
     showLabels: Boolean = true,
     clipShape: Shape = RoundedCornerShape(20.dp),
-    media: ImageBitmap? = rememberBackgroundBitmap(settings.bgImageVersion, settings.hasBackgroundVideo)
+    media: ImageBitmap? = rememberBackgroundBitmap(settings.bgImageVersion)
 ) {
     val shown = remember(skin, settings) { skin?.applyColors(settings) ?: settings }
     val darkPreview = keyboardIsDark(shown)
@@ -765,7 +765,7 @@ internal fun ThemesPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -
     val scope = rememberCoroutineScope()
     val dark = keyboardIsDark(settings)
     val plugins = PluginRepository.plugins
-    val media = rememberBackgroundBitmap(settings.bgImageVersion, settings.hasBackgroundVideo)
+    val media = rememberBackgroundBitmap(settings.bgImageVersion)
     var confirmDelete by remember { mutableStateOf<KeyboardPlugin?>(null) }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {

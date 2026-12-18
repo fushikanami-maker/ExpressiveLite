@@ -209,7 +209,6 @@ data class KeyboardSettings(
     val bgTransparency: Float = 0f,
     // --- фон ---
     val bgImageVersion: Long = 0L,
-    val bgIsVideo: Boolean = false,
     val bgDim: Float = 0.35f,
     val photoFrame: PhotoFrame = PhotoFrame(),
     val bgBlurDp: Float = 0f,
@@ -421,7 +420,6 @@ data class KeyboardSettings(
     val userLayoutMap: Map<String, List<String>> by lazy { UserLayouts.parse(userLayouts) }
 
     val hasBackgroundImage: Boolean get() = bgImageVersion != 0L
-    val hasBackgroundVideo: Boolean get() = hasBackgroundImage && bgIsVideo
 
     /**
      * Акцент, который выбрал сам пользователь: «Акцент» в цветах или «Свой цвет» палитры.
@@ -609,7 +607,6 @@ object KeyboardPrefs {
             keyBackground = p.getBoolean("key_background", true),
             bgTransparency = p.getFloat("bg_transparency", 0f).coerceIn(0f, 1f),
             bgImageVersion = p.getLong("bg_image_version", 0L),
-            bgIsVideo = p.getBoolean("bg_is_video", false),
             bgDim = p.getFloat("bg_dim", 0.35f).coerceIn(0f, 0.9f),
             photoFrame = PhotoFrame(
                 mode = PhotoFit.entries.firstOrNull { it.name == p.getString("photo_fit", "COVER") } ?: PhotoFit.COVER,
@@ -829,12 +826,12 @@ object KeyboardPrefs {
     const val BG_IMAGE_FILENAME = "keyboard_background.jpg"
     const val BG_VIDEO_FILENAME = "keyboard_background.video"
 
-    fun setBackgroundImage(context: Context, video: Boolean) {
+    fun setBackgroundImage(context: Context) {
         edit(context) {
             putLong("bg_image_version", System.currentTimeMillis())
-            putBoolean("bg_is_video", video)
+            remove("bg_is_video")
         }
-        File(context.filesDir, if (video) BG_IMAGE_FILENAME else BG_VIDEO_FILENAME).delete()
+        File(context.filesDir, BG_VIDEO_FILENAME).delete()
     }
 
     fun clearBackgroundImage(context: Context) {

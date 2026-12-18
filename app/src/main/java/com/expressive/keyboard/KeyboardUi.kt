@@ -400,7 +400,6 @@ fun KeyboardRoot(
                 bgTransparency = 0f,
                 bottomOffsetDp = 0f,
                 bgImageVersion = 0L,
-                bgIsVideo = false,
                 dynamicShadows = false
             )
         }
@@ -479,11 +478,10 @@ fun KeyboardRoot(
         val palette = rememberKeyPalette(settings)
         val baseFont = LocalKeyFont.current
         val font = remember(skin, baseFont, themeCustomFont) { skin?.fontFamily(baseFont, themeCustomFont) ?: baseFont }
-        val video = !embedded && settings.hasBackgroundVideo
-        val image = if (!embedded && settings.hasBackgroundImage && (!video || skin?.usesGlass == true)) {
-            rememberBackgroundBitmap(settings.bgImageVersion, video)
+        val image = if (!embedded && settings.hasBackgroundImage) {
+            rememberBackgroundBitmap(settings.bgImageVersion)
         } else null
-        val hasMedia = video || image != null
+        val hasMedia = image != null
         val density = LocalDensity.current
         SideEffect { PatternTiles.density = density.density }
         val backdrop = remember { Backdrop() }
@@ -729,8 +727,7 @@ fun KeyboardRoot(
                             Canvas(Modifier.matchParentSize().graphicsLayer { alpha = bgAlpha }) { drawSkinBackground(skin, size, themeBgImage) }
                         }
                         if (hasMedia && bgAlpha > 0.01f) {
-                            if (video) KeyboardVideo(settings, Modifier.matchParentSize(), bgAlpha)
-                            else if (image != null) KeyboardPhoto(image, settings, Modifier.matchParentSize(), bgAlpha)
+                            if (image != null) KeyboardPhoto(image, settings, Modifier.matchParentSize(), bgAlpha)
                             if (settings.bgDim > 0f) Box(Modifier.matchParentSize().background(palette.background.copy(alpha = settings.bgDim * bgAlpha)))
                         }
                     }

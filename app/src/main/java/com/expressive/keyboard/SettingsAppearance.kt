@@ -395,19 +395,9 @@ internal fun BackgroundPage(settings: KeyboardSettings) {
             try {
                 val ok = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
                     val type = runCatching { context.contentResolver.getType(uri) }.getOrNull()
-                    when {
-                        type?.startsWith("video/") != true && importBackground(context, uri) -> {
-                            KeyboardPrefs.setBackgroundImage(context, video = false)
-                            true
-                        }
-                        type?.startsWith("image/") != true && importBackgroundVideo(context, uri) -> {
-                            KeyboardPrefs.setBackgroundImage(context, video = true)
-                            true
-                        }
-                        else -> false
-                    }
+                    type?.startsWith("image/") == true && importBackground(context, uri)
                 }
-                if (!ok) Toast.makeText(context, tr("Не удалось открыть фото или видео"), Toast.LENGTH_LONG).show()
+                if (!ok) Toast.makeText(context, tr("Не удалось открыть фото"), Toast.LENGTH_LONG).show()
             } finally {
                 importing = false
             }
@@ -440,8 +430,8 @@ internal fun BackgroundPage(settings: KeyboardSettings) {
         ActionItem(
             icon = Icons.Rounded.Wallpaper,
             title = if (settings.hasBackgroundImage) "Сменить фон" else "Выбрать фон",
-            subtitle = if (importing) "Загрузка…" else "Фото или видео из галереи",
-            onClick = { if (!importing) bgLauncher.launch(arrayOf("image/*", "video/*")) },
+            subtitle = if (importing) "Загрузка…" else "Фото из галереи",
+            onClick = { if (!importing) bgLauncher.launch(arrayOf("image/*")) },
             trailing = if (settings.hasBackgroundImage) {
                 {
                     IconButton(enabled = !importing, onClick = { KeyboardPrefs.clearBackgroundImage(context) }) {
@@ -453,14 +443,12 @@ internal fun BackgroundPage(settings: KeyboardSettings) {
         AnimatedVisibility(settings.hasBackgroundImage) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val frame = settings.photoFrame
-                val video = settings.hasBackgroundVideo
-                val image = if (video) null else rememberBackgroundBitmap(settings.bgImageVersion)
-                if (video || image != null) {
+                val image = rememberBackgroundBitmap(settings.bgImageVersion)
+                if (image != null) {
                     val palette = rememberKeyPalette(settings)
                     Box(Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(20.dp)).background(palette.background)) {
                         val alpha = 1f - settings.bgTransparency
-                        if (video) KeyboardVideo(settings, Modifier.matchParentSize(), alpha)
-                        else if (image != null) KeyboardPhoto(image, settings, Modifier.matchParentSize(), alpha)
+                        KeyboardPhoto(image, settings, Modifier.matchParentSize(), alpha)
                         Box(Modifier.matchParentSize().background(palette.background.copy(alpha = settings.bgDim)))
                     }
                 }
@@ -493,12 +481,10 @@ internal fun BackgroundPage(settings: KeyboardSettings) {
                     format = { "${(it * 100).roundToInt()}%" },
                     onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("bg_dim", v) } }
                 )
-                if (!video) {
-                    ToggleItem(Icons.Rounded.BlurOn, "Статическое размытие фото", null, settings.staticPhotoBlur) {
-                        KeyboardPrefs.edit(context) { putBoolean("static_photo_blur", it) }
-                    }
+                ToggleItem(Icons.Rounded.BlurOn, "Статическое размытие фото", null, settings.staticPhotoBlur) {
+                    KeyboardPrefs.edit(context) { putBoolean("static_photo_blur", it) }
                 }
-                if (!video && (settings.staticPhotoBlur || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)) {
+                if (settings.staticPhotoBlur || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     SliderItem(
                         icon = Icons.Rounded.BlurOn, title = "Размытие",
                         value = settings.bgBlurDp, range = 0f..24f,
