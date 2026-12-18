@@ -1,0 +1,87 @@
+name: KeyboardLab remote baseline
+
+on:
+  push:
+    branches:
+      - keyboardlab/remote-baseline
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keyboardlab-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upstream-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout KeyboardLab branch
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages for Expressive Keyboard
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;28.2.13676358"
+          yes | sdkmanager --licenses
+
+      - name: Checkout pinned upstream projects
+        run: |
+          git clone https://github.com/kotlalipopus/Expressive-Keyboard.git upstream-expressive
+          git -C upstream-expressive checkout 20df6be6e586553e55800f53f4be59e3a4e175e4
+
+          git clone https://github.com/ptrinh/VietTelex.git upstream-viettelex
+          git -C upstream-viettelex checkout 3921bbbc68466bfe8e1ff0cfa461f898760b2f55
+
+      - name: Run VietTelex Android core regression tests
+        working-directory: upstream-viettelex/android
+        run: |
+          chmod +x gradlew
+          ./gradlew :telexcore:test \
+            --no-daemon \
+            --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m"
+
+      - name: Run Expressive Keyboard unit tests and build debug APK
+        working-directory: upstream-expressive
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug \
+            --no-daemon \
+            --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g"
+
+      - name: Verify debug APK signature and record size
+        working-directory: upstream-expressive
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          sha256sum "$APK"
+          ls -lh "$APK"
+
+      - name: Upload baseline APK and test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: keyboardlab-upstream-baseline
+          path: |
+            upstream-expressive/app/build/outputs/apk/debug/*.apk
+            upstream-expressive/app/build/reports/tests/testDebugUnitTest/
+            upstream-viettelex/android/telexcore/build/reports/tests/test/
+          if-no-files-found: warn
+          retention-days: 7
