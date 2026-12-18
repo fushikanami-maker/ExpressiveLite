@@ -89,6 +89,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -464,6 +466,17 @@ internal fun KeyView(
 
     Box(
         modifier = modifier
+            .semantics(mergeDescendants = true) {
+                contentDescription = when (key.type) {
+                    KeyType.BACKSPACE -> "Backspace"
+                    KeyType.SHIFT -> "Shift"
+                    KeyType.GLOBE -> "Switch language"
+                    KeyType.STICKERS -> "Emoji"
+                    KeyType.SPACE -> "Space"
+                    KeyType.ENTER -> "Enter"
+                    else -> label
+                }
+            }
             .layout { m, c ->
                 if (!c.hasBoundedWidth || !c.hasBoundedHeight || (gx == 0 && gy == 0)) {
                     val pl = m.measure(c)
