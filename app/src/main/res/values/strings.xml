@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">ExpressiveLite</string>
+    <string name="ime_name">ExpressiveLite — Tiếng Việt</string>
+    <string name="ime_subtype">Tiếng Việt (Telex/VNI)</string>
+</resources>
