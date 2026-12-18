@@ -841,7 +841,7 @@ replace_once(
 # translation fallback, including regional English variants.
 replace_once(
     PANELS,
-    "    // региональный английский переводит ИИ по ключу пользователя: запросов меньше — ждём, пока допечатают\n    val region = EnglishVariants.regionName(target)\n    val keys = AiKeys.of(settings)\n    val viaAi = region != null && AiFix.hasLlm(keys)\n    delay(if (viaAi) 900L else 350L)\n",
+    "        // региональный английский переводит ИИ по ключу пользователя: запросов меньше — ждём, пока допечатают\n        val region = EnglishVariants.regionName(target)\n        val keys = AiKeys.of(settings)\n        val viaAi = region != null && AiFix.hasLlm(keys)\n        delay(if (viaAi) 900L else 350L)\n",
     "    delay(350L)\n",
     "remove AI translation routing",
 )
