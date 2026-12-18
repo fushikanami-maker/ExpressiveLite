@@ -65,8 +65,8 @@ replace_once(
 
 replace_once(
     APP / "build.gradle.kts",
-    "        minSdk = 26\n",
-    "        minSdk = 26\n        testInstrumentationRunner = \\"androidx.test.runner.AndroidJUnitRunner\\"\\n",
+    "        minSdk = 26\\n",
+    '        minSdk = 26\\n        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"\\n',
     "configure Android IME smoke tests",
 )
 replace_once(
