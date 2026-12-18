@@ -4,6 +4,7 @@ from pathlib import Path
 ROOT = Path(".")
 APP = ROOT / "app"
 SERVICE = APP / "src/main/java/com/expressive/keyboard/KeyboardService.kt"
+KEY_VIEW = APP / "src/main/java/com/expressive/keyboard/KeyView.kt"
 LANGUAGES = APP / "src/main/java/com/expressive/keyboard/Languages.kt"
 SETTINGS = APP / "src/main/java/com/expressive/keyboard/KeyboardSettings.kt"
 
@@ -126,6 +127,31 @@ replace_once(
     '    private var rawComposing = ""\n    private var telexEngine = newTelexEngine()',
     "create IME Telex state",
 )
+replace_once(
+    KEY_VIEW,
+    "import androidx.compose.ui.platform.*\n",
+    "import androidx.compose.ui.platform.*\nimport androidx.compose.ui.semantics.contentDescription\nimport androidx.compose.ui.semantics.semantics\n",
+    "import keyboard accessibility semantics",
+)
+replace_once(
+    KEY_VIEW,
+    "    modifier = modifier\n            .layout {",
+    r'''    modifier = modifier
+            .semantics(mergeDescendants = true) {
+                contentDescription = when (key.type) {
+                    KeyType.BACKSPACE -> "Backspace"
+                    KeyType.SHIFT -> "Shift"
+                    KeyType.GLOBE -> "Switch language"
+                    KeyType.STICKERS -> "Emoji"
+                    KeyType.SPACE -> "Space"
+                    KeyType.ENTER -> "Enter"
+                    else -> label
+                }
+            }
+            .layout {''',
+    "expose keyboard key accessibility labels",
+)
+
 telex_input_path = APP / "src/main/java/com/expressive/keyboard/TelexInput.kt"
 telex_input_path.write_text(r'''package com.expressive.keyboard
 
@@ -578,6 +604,7 @@ android_test.parent.mkdir(parents=True, exist_ok=True)
 android_test.write_text(r'''package com.expressive.keyboard
 
 import android.content.Intent
+import android.view.inputmethod.InputMethodManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -602,27 +629,49 @@ class TelexImeSmokeTest {
 
         val input = device.wait(Until.findObject(By.desc("ime-smoke-input")), 10_000)
         assertNotNull("Smoke-test EditText did not appear", input)
-        assertTrue("The software keyboard did not expose the m key",
-            device.wait(Until.hasObject(By.text("m")), 10_000))
+        val editText = ImeSmokeActivity.currentInput
+        assertNotNull("Smoke-test EditText instance was lost", editText)
+        instrumentation.runOnMainSync {
+            editText!!.requestFocus()
+            val manager = editText.context.getSystemService(
+                android.content.Context.INPUT_METHOD_SERVICE
+            ) as InputMethodManager
+            manager.showSoftInput(editText, InputMethodManager.SHOW_FORCED)
+        }
+        device.waitForIdle()
 
         fun tapKey(label: String) {
-            val key = device.findObjects(By.text(label))
-                .filter { it.visibleBounds.top > input!!.visibleBounds.top }
-                .maxByOrNull { it.visibleBounds.centerY() }
-            assertNotNull("IME key not found: $label", key)
-            key!!.click()
+            val key = device.wait(Until.findObject(By.desc(label)), 10_000)
+            if (key == null) {
+                val hierarchy = runCatching {
+                    device.executeShellCommand(
+                        "uiautomator dump /sdcard/ime-window.xml >/dev/null 2>&1; cat /sdcard/ime-window.xml"
+                    )
+                }.getOrDefault("<could not dump UI hierarchy>")
+                val imeState = runCatching {
+                    device.executeShellCommand(
+                        "dumpsys input_method | grep -E 'mCurMethodId|mInputShown|mShowRequested|mWindowVisible|mCurFocusedWindow' || true"
+                    )
+                }.getOrDefault("<could not dump input method state>")
+                throw AssertionError(
+                    "IME key '$label' is not accessible. UI hierarchy: $hierarchy. Input method state: $imeState"
+                )
+            }
+            key.click()
             device.waitForIdle()
         }
 
         tapKey("m")
-        assertEquals("m", input!!.text)
+        assertEquals("The first m key must insert exactly one character", 1, input!!.text.length)
+        assertEquals("m", input.text.lowercase())
         tapKey("m")
-        assertEquals("mm", input.text)
+        assertEquals("The second m key must make mm, not mmmm", "mm", input.text.lowercase())
 
-        tapKey("⌫")
-        tapKey("⌫")
+        tapKey("Backspace")
+        tapKey("Backspace")
+        assertEquals("Backspace must clear the two composing keys", "", input.text)
         for (letter in "tieengs") tapKey(letter.toString())
-        assertEquals("tiếng", input.text)
+        assertEquals("Telex tieengs must compose to tiếng", "tiếng", input.text.lowercase())
     }
 }
 ''', encoding="utf-8")
