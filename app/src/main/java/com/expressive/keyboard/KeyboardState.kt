@@ -264,7 +264,7 @@ interface KeyboardActions {
     fun swipeSpaceVertical(direction: Int) {}
     /** Свайп по ⌫ закончился: delete — стереть выделенное, иначе оставить текст как был. */
     fun backspaceSelectDone(delete: Boolean) {}
-    /** Удержание микрофона: Rambler — диктовка без спешки, ИИ убирает «э-э», повторы и оговорки. */
+    /** Удержание микрофона: Rambler — непрерывная диктовка с локальной очисткой речи. */
     fun rambler() {}
     /** Поле ввода мода: submit — отправить набранное (✓), иначе закрыть без отправки (←). */
     fun scriptPromptDone(submit: Boolean) {}

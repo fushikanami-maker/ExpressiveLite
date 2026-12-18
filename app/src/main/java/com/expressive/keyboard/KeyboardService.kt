@@ -3046,8 +3046,6 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun rambler() {
         HapticsEngine.tick(this, inputView, settings)
-        val s = settings
-        val keys = AiKeys.of(s)
         if (voice.listening || kb.panel == ActivePanel.VOICE) voice.stop()
         kb.rambler = true
         kb.panel = ActivePanel.VOICE
@@ -3311,6 +3309,7 @@ class ComposeKeyboardService : InputMethodService(),
     override fun spaceHold() {
         if (kb.panel == ActivePanel.TRANSLATE) return
         when (settings.spaceLongAction) {
+            "AI_FIX" -> togglePanel(ActivePanel.VOICE)
             "LANGUAGE" -> toggleLanguage()
             "VOICE" -> togglePanel(ActivePanel.VOICE)
             "EMOJI" -> togglePanel(ActivePanel.EMOJI)
