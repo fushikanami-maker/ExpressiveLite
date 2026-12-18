@@ -906,8 +906,8 @@ replace_once(UI, "                ActivePanel.GIF -> GifPanel(state, actions, se
 # Service no longer has AI/GIF text buffers or command routes.
 replace_once(
     SERVICE_PATH,
-    '            "AI_FIX" -> aiFix()\\n',
-    '            "AI_FIX" -> togglePanel(ActivePanel.VOICE)\\n',
+    '            "AI_FIX" -> aiFix()\n',
+    '            "AI_FIX" -> togglePanel(ActivePanel.VOICE)\n',
     "map legacy AI long-press action to voice input",
 )
 
@@ -945,8 +945,8 @@ cut_range(
 
 replace_once(
     SERVICE_PATH,
-    "        val s = settings\\n        val keys = AiKeys.of(s)\\n        if (voice.listening || kb.panel == ActivePanel.VOICE) voice.stop()\\n",
-    "        if (voice.listening || kb.panel == ActivePanel.VOICE) voice.stop()\\n",
+    "        val s = settings\n        val keys = AiKeys.of(s)\n        if (voice.listening || kb.panel == ActivePanel.VOICE) voice.stop()\n",
+    "        if (voice.listening || kb.panel == ActivePanel.VOICE) voice.stop()\n",
     "remove the last AI key reference from Rambler",
 )
 
