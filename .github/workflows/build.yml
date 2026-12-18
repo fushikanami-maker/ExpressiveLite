@@ -25,15 +25,12 @@ jobs:
         with:
           gradle-version: '8.4'
 
-      - name: Build release APK
-        run: gradle assembleRelease --no-daemon
-
-      - name: Build debug APK
+      - name: Build signed debug APK
         run: gradle assembleDebug --no-daemon
 
-      - name: Upload APKs
+      - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: expressivelite-apk
-          path: app/build/outputs/apk/**/*.apk
+          name: ExpressiveLite-debug-signed
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
