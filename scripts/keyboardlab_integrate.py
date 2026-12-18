@@ -704,3 +704,452 @@ print("Offline bilingual dictionary and data pruning applied.")
 
 
 print("KeyboardLab integration patches applied successfully.")
+
+
+# ---------------------------------------------------------------------------
+# Lean bilingual build: remove AI/GIF functionality while retaining offline
+# swipe decoding, local voice cleanup, voice input, clipboard, emoji and photos.
+# ---------------------------------------------------------------------------
+def cut_range(path: Path, start: str, end: str, label: str) -> None:
+    content = path.read_text(encoding="utf-8")
+    if content.count(start) != 1 or content.count(end) != 1:
+        raise SystemExit(f"Safety check failed for {label}: non-unique range in {path}")
+    a = content.index(start)
+    b = content.index(end, a + len(start))
+    if b <= a:
+        raise SystemExit(f"Safety check failed for {label}: invalid range in {path}")
+    path.write_text(content[:a] + content[b:], encoding="utf-8")
+
+
+def replace_range(path: Path, start: str, end: str, replacement: str, label: str) -> None:
+    content = path.read_text(encoding="utf-8")
+    if content.count(start) != 1 or content.count(end) != 1:
+        raise SystemExit(f"Safety check failed for {label}: non-unique range in {path}")
+    a = content.index(start)
+    b = content.index(end, a + len(start))
+    if b <= a:
+        raise SystemExit(f"Safety check failed for {label}: invalid range in {path}")
+    path.write_text(content[:a] + replacement + content[b:], encoding="utf-8")
+
+
+def remove_to_eof(path: Path, start: str, label: str) -> None:
+    content = path.read_text(encoding="utf-8")
+    if content.count(start) != 1:
+        raise SystemExit(f"Safety check failed for {label}: expected one start marker in {path}")
+    path.write_text(content[:content.index(start)], encoding="utf-8")
+
+
+DATA = KEYBOARD_DIR / "KeyboardData.kt"
+STATE = KEYBOARD_DIR / "KeyboardState.kt"
+HEADER = KEYBOARD_DIR / "KeyboardHeader.kt"
+UI = KEYBOARD_DIR / "KeyboardUi.kt"
+SERVICE_PATH = KEYBOARD_DIR / "KeyboardService.kt"
+PANELS = KEYBOARD_DIR / "Panels.kt"
+SETTINGS_TYPING = KEYBOARD_DIR / "SettingsTyping.kt"
+MAIN_ACTIVITY = KEYBOARD_DIR / "MainActivity.kt"
+BACKUP = KEYBOARD_DIR / "SettingsBackup.kt"
+COMMON = KEYBOARD_DIR / "Common.kt"
+BUILD = APP / "build.gradle.kts"
+
+# Remove contextual ruBERT/ONNX only. Swipe uses its own retained
+# swipe-model.bin + native decoder, with lexicon/bigram fallback.
+cut_range(
+    SERVICE_PATH,
+    "    /** Последние ~96 символов контекста перед набираемым словом — для нейросети NeuralLM. */",
+    "    private fun learn(previous: String, word: String, boost: Int = 1) {",
+    "remove NeuralLM context extraction",
+)
+replace_once(SERVICE_PATH, "        NeuralLM.ensureLoaded(this)\n", "", "stop loading NeuralLM")
+replace_once(
+    SERVICE_PATH,
+    "        val ctxBefore = if (panelInput == null && !flags.isPassword) contextBeforeWord(if (tapLetter != null) tapLetter else \"\") else \"\"\n",
+    "",
+    "remove NeuralLM swipe context lookup",
+)
+replace_once(
+    SERVICE_PATH,
+    "                val neuralCtx = if (ctxBefore.isNotBlank()) NeuralLM.contextScorer(ctxBefore, lang) else null\n                val combinedCtx: (String) -> Float = if (neuralCtx != null) {\n                    { w -> baseCtx(w) + neuralCtx(w) * 0.85f }\n                } else baseCtx\n",
+    "                val combinedCtx: (String) -> Float = baseCtx\n",
+    "retain lexical and bigram swipe ranking",
+)
+for p in (
+    KEYBOARD_DIR / "NeuralLM.kt",
+    APP / "src/main/assets/ml/rubert_tiny2_mlm_int8.onnx",
+    APP / "src/main/assets/ml/rubert_tiny2_vocab.txt",
+):
+    if p.exists():
+        p.unlink()
+for p in (APP / "src/main/assets/ja", APP / "src/main/assets/zh"):
+    if p.exists():
+        shutil.rmtree(p)
+
+# State machine and public IME action interface: remove AI/GIF panels only.
+replace_once(
+    DATA,
+    "// 7. РАСКЛАДКИ, ВАРИАНТЫ ПРИ УДЕРЖАНИИ, ЭМОДЗИ, GIF, ПЕРЕВОДЧИК",
+    "// 7. РАСКЛАДКИ, ВАРИАНТЫ ПРИ УДЕРЖАНИИ, ЭМОДЗИ И ПЕРЕВОДЧИК",
+    "rename keyboard data section",
+)
+replace_once(
+    DATA,
+    "/** EMOJI_SEARCH / GIF_SEARCH — поиск: клавиатура печатает в строку поиска. */\n/** AI_WRITE — панель «ИИ» над клавиатурой, AI_PROMPT — клавиатура печатает своё указание для ИИ. */\n",
+    "/** EMOJI_SEARCH — поиск эмодзи: клавиатура печатает в строку поиска. */\n",
+    "remove AI/GIF panel comments",
+)
+replace_once(
+    DATA,
+    "enum class ActivePanel { KEYBOARD, EMOJI, EMOJI_SEARCH, TRANSLATE, GIF, GIF_SEARCH, CLIPBOARD, VOICE, PLUGINS, AI_WRITE, AI_PROMPT, SCRIPT_INPUT }",
+    "enum class ActivePanel { KEYBOARD, EMOJI, EMOJI_SEARCH, TRANSLATE, CLIPBOARD, VOICE, PLUGINS, SCRIPT_INPUT }",
+    "remove AI/GIF panel states",
+)
+cut_range(DATA, "@Immutable\ndata class TenorGifResult(", "object Translator {", "remove GIF models/catalog/loader")
+cut_range(
+    STATE,
+    "    /** Идёт исправление текста — кнопка на панели крутится, по клавиатуре бежит сияние. */",
+    "    /** Поле пустое: вместо подсказок — панель функций. */",
+    "remove AI-only state",
+)
+replace_once(
+    STATE,
+    "    /** Запрос поиска GIF: набирается в строке над клавиатурой, по Enter — результаты в панели GIF. */\n    var gifQuery by mutableStateOf(\"\")\n",
+    "",
+    "remove GIF search text state",
+)
+replace_once(STATE, "    fun commitGif(gif: TenorGifResult)\n", "", "remove GIF input connection API")
+replace_once(
+    STATE,
+    "    /** Исправить выделенный текст (или весь текст поля): Claude по ключу или бесплатная проверка. */\n    fun aiFix() {}\n    /** Кнопка панели ИИ: id задачи (AiTask), \"prompt\" — набрать своё указание, \"send\" — выполнить его, \"undo\". */\n    fun aiTool(id: String) {}\n",
+    "",
+    "remove AI action API",
+)
+replace_once(STATE, "    override fun commitGif(gif: TenorGifResult) = guard { a.commitGif(gif) }\n", "", "remove GIF adapter API")
+replace_once(STATE, "    override fun aiFix() = guard { a.aiFix() }\n    override fun aiTool(id: String) = guard { a.aiTool(id) }\n", "", "remove AI adapter API")
+replace_once(
+    STATE,
+    "/** Сколько минимум показывается анимация улучшения текста. */\ninternal const val MIN_AI_ANIM_MS = 700L\n",
+    "",
+    "remove AI animation constant",
+)
+replace_once(
+    STATE,
+    "Rambler: говорите свободно, ИИ уберёт лишнее",
+    "Rambler: говорите свободно, повторы обработаются локально",
+    "local voice status copy",
+)
+
+# Translator must never send text to generative AI; retain the ordinary
+# translation fallback, including regional English variants.
+replace_once(
+    PANELS,
+    "    // региональный английский переводит ИИ по ключу пользователя: запросов меньше — ждём, пока допечатают\n    val region = EnglishVariants.regionName(target)\n    val keys = AiKeys.of(settings)\n    val viaAi = region != null && AiFix.hasLlm(keys)\n    delay(if (viaAi) 900L else 350L)\n",
+    "    delay(350L)\n",
+    "remove AI translation routing",
+)
+replace_once(
+    PANELS,
+    "        var r: Result<String> = Result.failure(IllegalStateException())\n        if (viaAi) {\n            val ai = AiFix.run(\n                context, input, keys, \"en\", AiTask.CUSTOM,\n                \"Translate the text into $region: use that region's spelling, vocabulary and idioms. \" +\n                    \"Keep the meaning, tone and formatting. Output only the translation, nothing else.\"\n            )\n            r = ai.map { it.first.trim() }.let { if (it.getOrNull().isNullOrBlank()) Result.failure(IllegalStateException()) else it }\n        }\n        if (r.isFailure) r = Translator.translate(input, \"auto\", target, hints)\n",
+    "        var r: Result<String> = Translator.translate(input, \"auto\", target, hints)\n",
+    "use non-AI translator only",
+)
+cut_range(
+    PANELS,
+    "/** Строка поиска GIF над клавиатурой: печатаете запрос, Enter или 🔍 — результаты в панели GIF. */",
+    "/** Нажатие — вставить, ✕ — удалить запись, 📌 (или долгое нажатие) — закрепить: закреплённые не стираются «Очистить». */",
+    "remove GIF panel/search UI",
+)
+remove_to_eof(PANELS, "/**\n * Панель ИИ над клавиатурой", "remove AI writing panel and chips")
+
+# Toolbar: no AI/GIF buttons. Legacy microphone=GIF preference now opens emoji.
+replace_once(HEADER, '        add(ToolDef("ai_fix", tr("Исправить текст"), "ai_fix", Icons.Rounded.AutoFixHigh, null))\n', "", "remove AI toolbar tool")
+replace_once(HEADER, '        add(ToolDef("gif", "GIF", "gif", Icons.Rounded.GifBox, null))\n', "", "remove GIF toolbar tool")
+replace_once(
+    HEADER,
+    '            id == "ai_fix" -> actions.togglePanel(ActivePanel.AI_WRITE)\n            id == "gif" -> actions.togglePanel(ActivePanel.GIF)\n',
+    "",
+    "remove AI/GIF toolbar click routes",
+)
+replace_once(
+    HEADER,
+    '                    "ai_fix" -> state.aiBusy || state.panel == ActivePanel.AI_WRITE || state.panel == ActivePanel.AI_PROMPT\n                    "gif" -> state.panel == ActivePanel.GIF || state.panel == ActivePanel.GIF_SEARCH\n',
+    "",
+    "remove AI/GIF toolbar selected state",
+)
+replace_once(HEADER, '"GIF" -> { { actions.togglePanel(ActivePanel.GIF) } }', '"GIF" -> { { actions.togglePanel(ActivePanel.EMOJI) } }', "legacy GIF action fallback")
+replace_once(HEADER, '"GIF" -> Icons.Rounded.Gif', '"GIF" -> Icons.Rounded.EmojiEmotions', "legacy GIF icon fallback")
+replace_once(HEADER, '"GIF" -> "gif"', '"GIF" -> "emoji"', "legacy GIF slot fallback")
+
+# Panel host no longer knows about AI/GIF. Static image backgrounds remain.
+replace_once(
+    UI,
+    "// Вспомогательные панели (Переводчик, ИИ, поиск эмодзи/GIF) никогда не анимируют высоту окна",
+    "// Вспомогательные панели не анимируют высоту окна IME.",
+    "update auxiliary panel comment",
+)
+replace_once(
+    UI,
+    "                ActivePanel.GIF_SEARCH,\n                ActivePanel.AI_WRITE,\n                ActivePanel.AI_PROMPT,\n",
+    "",
+    "remove AI/GIF auxiliary panel states",
+)
+replace_once(
+    UI,
+    "                val auxKey = if (activeAuxBar == ActivePanel.AI_PROMPT) ActivePanel.AI_WRITE else activeAuxBar\n                val auxProgress = remember(auxKey) { Animatable(if (barAnim) 0f else 1f) }\n                LaunchedEffect(auxKey, barAnim, barSpeed) {",
+    "                val auxProgress = remember(activeAuxBar) { Animatable(if (barAnim) 0f else 1f) }\n                LaunchedEffect(activeAuxBar, barAnim, barSpeed) {",
+    "remove AI-specific panel animation key",
+)
+replace_once(UI, "                        ActivePanel.GIF_SEARCH -> GifSearchBar(state, actions, palette, font)\n                        ActivePanel.AI_WRITE, ActivePanel.AI_PROMPT -> AiWriteBar(state, actions, palette, font)\n", "", "remove AI/GIF search bars")
+replace_once(UI, "                        ActivePanel.EMOJI, ActivePanel.GIF, ActivePanel.CLIPBOARD, ActivePanel.VOICE, ActivePanel.PLUGINS -> panel", "                        ActivePanel.EMOJI, ActivePanel.CLIPBOARD, ActivePanel.VOICE, ActivePanel.PLUGINS -> panel", "remove GIF panel state")
+replace_once(UI, "                    if (!embedded) AiGlowOverlay(state.aiBusy, state.aiDone, palette, font)\n", "", "remove AI glow overlay")
+replace_once(UI, "        target.panel == ActivePanel.GIF ||\n", "", "remove GIF panel predicate")
+replace_once(UI, "                ActivePanel.GIF -> GifPanel(state, actions, settings, palette, font)\n", "", "remove GIF panel renderer")
+
+# Service no longer has AI/GIF text buffers or command routes.
+for old_line, label in (
+    ("            ActivePanel.GIF_SEARCH -> kb.gifQuery\n", "GIF text getter"),
+    ("            ActivePanel.AI_PROMPT -> kb.aiPrompt\n", "AI prompt getter"),
+    ("                ActivePanel.GIF_SEARCH -> kb.gifQuery = v.orEmpty()\n", "GIF text setter"),
+    ("                ActivePanel.AI_PROMPT -> kb.aiPrompt = v.orEmpty()\n", "AI prompt setter"),
+    ("                kb.panel == ActivePanel.GIF_SEARCH -> kb.panel = ActivePanel.GIF\n", "GIF Enter route"),
+    ("                kb.panel == ActivePanel.AI_PROMPT -> aiTool(\"send\")\n", "AI Enter route"),
+    ("        if (next == ActivePanel.GIF_SEARCH) {\n            kb.gifQuery = \"\"\n            kb.symbolsPage = 0\n        }\n", "GIF query reset"),
+    ("        if (next == ActivePanel.AI_PROMPT) {\n            kb.aiPrompt = \"\"\n            kb.symbolsPage = 0\n        }\n", "AI prompt reset"),
+    ('            "gif" -> ActivePanel.GIF\n', "script GIF panel route"),
+    ("            \"AI_FIX\" -> aiFix()\n", "legacy space AI fix"),
+):
+    replace_once(SERVICE_PATH, old_line, "", f"remove {label}")
+replace_expected(SERVICE_PATH, "        clearAiUndo()\n", "", 3, "remove AI undo clearing calls")
+cut_range(
+    SERVICE_PATH,
+    "    /** Что ИИ вставил последним и что было до этого: (вставленный текст перед курсором, прежний текст). */",
+    "    override fun editKey(id: String) {",
+    "remove AI execution and undo handlers",
+)
+replace_once(
+    SERVICE_PATH,
+    "        if (aiBackup != null) {\n            aiTool(\"undo\")\n            return\n        }\n",
+    "",
+    "remove AI undo branch",
+)
+cut_range(
+    SERVICE_PATH,
+    "    override fun commitGif(gif: TenorGifResult) {",
+    "\n}\n\n/**\n * Невидимая поверхность",
+    "remove GIF attachment insertion",
+)
+
+# Dictation remains available. Optional cleanup runs only on device and never
+# invokes an AI SDK or transmits recognized text to a provider.
+replace_range(
+    SERVICE_PATH,
+    "    private fun cleanVoice(committed: String) {",
+    "    override fun openVoiceFallback() {",
+    """    private fun cleanVoice(committed: String) {
+        val s = settings
+        val rambler = kb.rambler
+        if ((!s.voiceCleanup && !rambler) || flags.isPassword ||
+            committed.trim().split(' ').size < (if (rambler) 2 else 3)
+        ) return
+        val langId = kb.language.id.substringBefore('-')
+        serviceScope.launch {
+            val clean = LocalSpeechClean.clean(committed, langId).takeIf { it.isNotEmpty() } ?: return@launch
+            val ic = currentInputConnection ?: return@launch
+            val lead = committed.takeWhile { it == ' ' }
+            val out = lead + clean + " "
+            if (out == committed) return@launch
+            val before = runCatching { ic.getTextBeforeCursor(committed.length, 0)?.toString() }.getOrNull()
+            if (before != committed || composing.isNotEmpty()) return@launch
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(committed.length, 0)
+            ic.commitText(out, 1)
+            ic.endBatchEdit()
+            expectUnknown()
+        }
+    }
+
+""",
+    "replace AI dictation cleanup with local filter",
+)
+# Clear any remaining legacy feature state by compiling against new setting.
+replace_once(
+    SETTINGS,
+    '    /** Голосовой ввод чистится ИИ (без «э-э», повторов и оговорок), если задан ключ ИИ. */\n    val aiVoiceCleanup: Boolean = true,',
+    '    /** Диктовка локально очищается от повторов и слов-паразитов, без сети и ИИ. */\n    val voiceCleanup: Boolean = true,',
+    "local voice cleanup preference field",
+)
+replace_once(
+    SETTINGS,
+    '            aiVoiceCleanup = p.getBoolean("ai_voice_cleanup", true),',
+    '            voiceCleanup = p.getBoolean("voice_cleanup", p.getBoolean("ai_voice_cleanup", true)),',
+    "migrate local cleanup preference",
+)
+replace_once(
+    SETTINGS,
+    '"dynamic_zones", "ai_voice_cleanup", "tools_button"',
+    '"dynamic_zones", "voice_cleanup", "tools_button"',
+    "register local cleanup preference",
+)
+replace_once(
+    SERVICE_PATH,
+    "        if ((!s.aiVoiceCleanup && !rambler) || flags.isPassword || committed.trim().split(' ').size < (if (rambler) 2 else 3)) return\n        val keys = AiKeys.of(s)\n        val llm = AiFix.hasLlm(keys)\n",
+    "        if ((!s.voiceCleanup && !rambler) || flags.isPassword || committed.trim().split(' ').size < (if (rambler) 2 else 3)) return\n",
+    "remove AI from voice cleanup preference",
+)
+
+# Remove AI/GIF preferences and settings UI while retaining clipboard history,
+# screenshot import and ordinary text translation settings.
+replace_once(
+    SETTINGS_TYPING,
+    "    var giphyDialog by remember { mutableStateOf(false) }\n    var klipyDialog by remember { mutableStateOf(false) }\n    var keyDialog by remember { mutableStateOf<String?>(null) }\n    var modelDialog by remember { mutableStateOf<String?>(null) }\n    var testing by remember { mutableStateOf(false) }\n    val aiScope = rememberCoroutineScope()\n    // поддерживает ли телефон исправление на устройстве (Gemini Nano) — для подписи\n    var nanoStatus by remember { mutableStateOf<Int?>(-1) }\n    LaunchedEffect(part) {\n        if (part == SettingsPage.TYPING) nanoStatus = AiFix.nanoStatus(context, \"en\")\n    }\n",
+    "",
+    "remove AI/GIF dialog state and nano probe",
+)
+cut_range(
+    SETTINGS_TYPING,
+    '    if (part == SettingsPage.TYPING) SettingsSection("Исправление текста ИИ") {',
+    '    if (part == SettingsPage.TYPING) SettingsSection("Исправления") {',
+    "remove AI settings and provider screens",
+)
+replace_once(
+    SETTINGS_TYPING,
+    '    if (part == SettingsPage.TYPING) SettingsSection("Исправления") {',
+    '    if (part == SettingsPage.TYPING) SettingsSection("Голосовой ввод") {\n        ToggleItem(\n            Icons.Rounded.Mic, "Локальная очистка диктовки",\n            "Удаляет часть повторов и слов-паразитов на устройстве. Само распознавание зависит от системного сервиса.",\n            settings.voiceCleanup\n        ) { KeyboardPrefs.edit(context) { putBoolean("voice_cleanup", it) } }\n    }\n    if (part == SettingsPage.TYPING) SettingsSection("Исправления") {',
+    "add local-only dictation preference",
+)
+replace_once(
+    SETTINGS_TYPING,
+    '            "PICKER" to "Выбор клавиатуры", "LANGUAGE" to "Смена языка", "AI_FIX" to "Улучшить текст", "VOICE" to "Голосовой ввод", "EMOJI" to "Эмодзи",',
+    '            "PICKER" to "Выбор клавиатуры", "LANGUAGE" to "Смена языка", "VOICE" to "Голосовой ввод", "EMOJI" to "Эмодзи",',
+    "remove AI space hold option",
+)
+cut_range(
+    SETTINGS_TYPING,
+    '    if (part == SettingsPage.CLIPBOARD) SettingsSection("GIF") {',
+    '\n}\n\n/** «Скриншоты в буфер»',
+    "remove GIF API key settings and dialogs",
+)
+
+cut_range(
+    SETTINGS,
+    '    val giphyKey: String = "",',
+    "    // --- скорость и жесты ---",
+    "remove AI/GIF settings model fields",
+)
+replace_once(
+    SETTINGS,
+    '    /** Что делает правая кнопка верхней панели: VOICE (микрофон), EMOJI, CLIPBOARD, TRANSLATE, GIF, UNDO, HIDE. */',
+    '    /** Что делает правая кнопка верхней панели: VOICE, EMOJI, CLIPBOARD, TRANSLATE, UNDO, HIDE. */',
+    "update microphone action comment",
+)
+replace_once(
+    SETTINGS,
+    '    /** Удержание пробела: PICKER | AI_FIX | VOICE | EMOJI | CLIPBOARD | TOOLBAR | SETTINGS | OFF */',
+    '    /** Удержание пробела: PICKER | LANGUAGE | VOICE | EMOJI | CLIPBOARD | TOOLBAR | SETTINGS | OFF */',
+    "update long press action comment",
+)
+cut_range(
+    SETTINGS,
+    '            giphyKey = SecretBox.decrypt(p.getString("giphy_key", "") ?: ""),',
+    '            instantInput = p.getBoolean("instant_input", true),',
+    "remove AI/GIF preference load fields",
+)
+replace_range(
+    SETTINGS,
+    "    /** Ключи API не попадают ни в логи, ни в отчёты об ошибках. */",
+    "    fun accentSpec(): WavySpec {",
+    '    override fun toString(): String = "KeyboardSettings(theme=$themeMode, skin=$skinPlugin, languages=$languages)"\n\n',
+    "remove AI/GIF secret debug string",
+)
+replace_once(
+    SETTINGS,
+    '"eco_when", "globe_long_press", "tools_long_press", "window_blur", "hold_mode", "ai_provider", "space_long_action", "languages", "auto_correct_strength", "translate_target", "gemini_model", "anthropic_model", "openai_model", "groq_model", "openrouter_model", "toolbar_order",',
+    '"eco_when", "globe_long_press", "tools_long_press", "window_blur", "hold_mode", "space_long_action", "languages", "auto_correct_strength", "translate_target", "toolbar_order",',
+    "remove AI preference names from settings registry",
+)
+
+# Remove AI/GIF build dependencies, feature flags, assets and locale baggage.
+build_lines = BUILD.read_text(encoding="utf-8").splitlines()
+build_lines = [
+    line for line in build_lines
+    if "KLIPY_API_KEY" not in line and "GIPHY_API_KEY" not in line
+    and "ключи GIF-сервисов" not in line
+]
+BUILD.write_text("\n".join(build_lines) + "\n", encoding="utf-8")
+replace_once(BUILD, 'resourceConfigurations += listOf("ru", "en")', 'resourceConfigurations += listOf("en", "vi")', "package en/vi resources")
+replace_once(
+    BUILD,
+    '    androidResources {\n        noCompress += listOf("onnx", "bin")\n    }',
+    '    androidResources {\n        noCompress += "bin"\n    }',
+    "remove onnx noCompress",
+)
+replace_once(
+    BUILD,
+    '    // исправление текста Gemini Nano прямо на телефоне (через AICore, без ключа и интернета)\n    implementation("com.google.mlkit:genai-proofreading:1.0.0-beta1")\n    // исправление текста с помощью Claude (ключ API пользователя)\n    implementation("com.anthropic:anthropic-java:2.34.0")\n\n',
+    "",
+    "remove AI SDK dependencies",
+)
+replace_once(BUILD, '    implementation("io.coil-kt:coil-gif:2.6.0")\n', "", "remove GIF decoder dependency")
+replace_once(
+    BUILD,
+    '    // Локальный нейросетевой движок ONNX Runtime для T9 (ruBERT-tiny2 INT8: русский + английский)\n    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")\n',
+    "",
+    "remove ONNX runtime",
+)
+
+# Remove GIF decoder-only imports without disturbing Coil static image support.
+for kotlin_file in KEYBOARD_DIR.glob("*.kt"):
+    source = kotlin_file.read_text(encoding="utf-8")
+    updated = source.replace("import coil.decode.GifDecoder\n", "")
+    updated = updated.replace("import coil.decode.ImageDecoderDecoder\n", "")
+    if updated != source:
+        kotlin_file.write_text(updated, encoding="utf-8")
+
+# Keep only English/Vietnamese locale assets and dictionaries.
+for unused in (APP / "src/main/assets/ja", APP / "src/main/assets/zh"):
+    if unused.exists():
+        shutil.rmtree(unused)
+
+# Visible settings labels now describe the features that remain.
+replace_once(
+    MAIN_ACTIVITY,
+    'CLIPBOARD("Буфер обмена и GIF", "История, сколько хранить, скриншоты в буфере, GIF", Icons.Rounded.ContentPaste, ExpressiveShapePreset.FLOWER_6),',
+    'CLIPBOARD("Буфер обмена", "История, срок хранения, закрепление и скриншоты", Icons.Rounded.ContentPaste, ExpressiveShapePreset.FLOWER_6),',
+    "rename clipboard settings page",
+)
+replace_once(
+    MAIN_ACTIVITY,
+    'TYPING("Подсказки и исправления", "Автоисправление, тире, заглавные буквы, ИИ-исправление, инкогнито",',
+    'TYPING("Подсказки и исправления", "Автоисправление, тире, заглавные буквы и инкогнито",',
+    "remove AI settings page description",
+)
+replace_once(
+    MAIN_ACTIVITY,
+    'LANGUAGES("Языки", "Раскладки, китайский и японский ввод, словари подсказок",',
+    'LANGUAGES("Языки", "Английская и вьетнамская раскладки, Telex и словари",',
+    "describe bilingual language settings",
+)
+replace_once(
+    MAIN_ACTIVITY,
+    'Icons.Rounded.Translate to "Переводчик, GIF, буфер обмена, голосовой ввод"',
+    'Icons.Rounded.Translate to "Переводчик, буфер обмена, голосовой ввод"',
+    "remove GIF from feature summary",
+)
+replace_once(
+    BACKUP,
+    "Клавиатура забудет ваши слова, историю буфера обмена, недавние эмодзи и ключи ИИ-сервисов и GIF. Настройки и темы останутся.",
+    "Клавиатура забудет ваши слова, историю буфера обмена и недавние эмодзи. Настройки и темы останутся.",
+    "update reset copy",
+)
+replace_once(COMMON, "// ключи GIF-сервисов задаются при сборке (local.properties) — см. GifCatalog\n", "", "remove GIF build comment")
+
+# Remove implementation and tests whose only job is to provide generative AI.
+for obsolete in (KEYBOARD_DIR / "AiFix.kt", KEYBOARD_DIR / "AiCustomUi.kt"):
+    if obsolete.exists():
+        obsolete.unlink()
+test_root = APP / "src/test/java"
+if test_root.exists():
+    for test_file in test_root.rglob("*.kt"):
+        test_text = test_file.read_text(encoding="utf-8")
+        if "AiFix" in test_text or "AiProvider" in test_text or "AiTask" in test_text:
+            test_file.unlink()
+
+print("Removed AI and GIF; retained swipe, local voice cleanup, voice, clipboard, emoji and photo themes.")
