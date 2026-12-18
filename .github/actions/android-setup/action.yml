@@ -1,0 +1,59 @@
+name: Android setup
+description: JDK 17, Gradle и встроенный шрифт Nunito — общая подготовка для всех сборок
+
+runs:
+  using: composite
+  steps:
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v4
+
+    - name: Set up Android NDK
+      shell: bash
+      run: |
+        SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+        SDKMANAGER="$(command -v sdkmanager || true)"
+        if [ -z "$SDKMANAGER" ] && [ -n "$SDK_ROOT" ]; then
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          elif [ -d "$SDK_ROOT/cmdline-tools" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f -executable 2>/dev/null | head -n 1 || true)"
+          fi
+        fi
+        if [ -z "$SDKMANAGER" ]; then
+          SDK_ROOT="${SDK_ROOT:-$HOME/android-sdk}"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl -fsSL -o /tmp/cmdtools.zip "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+          rm -rf /tmp/cmdtools-extract
+          unzip -q -o /tmp/cmdtools.zip -d /tmp/cmdtools-extract
+          rm -rf "$SDK_ROOT/cmdline-tools/latest"
+          mv /tmp/cmdtools-extract/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+          rm -rf /tmp/cmdtools.zip /tmp/cmdtools-extract
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+        fi
+        echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+        SDK_ARGS=()
+        if [ -n "$SDK_ROOT" ]; then
+          SDK_ARGS+=(--sdk_root="$SDK_ROOT")
+        fi
+        yes | "$SDKMANAGER" "${SDK_ARGS[@]}" --licenses > /dev/null || true
+        "$SDKMANAGER" "${SDK_ARGS[@]}" "platform-tools" "ndk;28.2.13676358"
+
+    - name: Make gradlew executable
+      shell: bash
+      run: chmod +x gradlew
+
+    - name: Download bundled rounded font (Nunito, OFL)
+      shell: bash
+      run: |
+        mkdir -p app/src/main/assets/fonts
+        curl -fsSL --retry 3 -o app/src/main/assets/fonts/rounded.ttf \
+          "https://raw.githubusercontent.com/google/fonts/main/ofl/nunito/Nunito%5Bwght%5D.ttf" \
+          || { echo "::warning::Font download failed, system font will be used"; rm -f app/src/main/assets/fonts/rounded.ttf; }
+        ls -la app/src/main/assets/fonts || true

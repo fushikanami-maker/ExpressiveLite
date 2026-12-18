@@ -1,105 +1,78 @@
-# ExpressiveLite
+# Expressive Keyboard
 
-Bàn phím tiếng Việt cho Android — phiên bản **rất nhẹ** lấy cảm hứng từ dự án
-[Expressive-Keyboard](https://github.com/fushikanami-maker/Expressive-Keyboard),
-được viết lại hoàn toàn bằng Kotlin thuần (không Compose, không AndroidX, không
-thư viện ngoài) để đạt độ nhỏ, nhanh và ổn định tối đa.
+An Android keyboard built with Kotlin, Jetpack Compose and the Material 3 Expressive components
+(`androidx.compose.material3` 1.5): `MaterialExpressiveTheme` with the expressive motion scheme,
+`MaterialShapes`, `LoadingIndicator`, wavy progress indicators and connected toggle button groups.
+Highly customizable and extensible with plugins and JavaScript mods.
 
-Lõi bộ gõ kế thừa engine Telex + VNI đã kiểm thử của VietKey (26 case test
-mirror Python pass), bổ sung trải nghiệm gõ kiểu **Laban Key / GBoard**.
+<!-- Add 2–3 screenshots here, for example:
+<p>
+  <img src="screenshots/keyboard.png" width="250">
+  <img src="screenshots/settings.png" width="250">
+</p>
+-->
 
-## Vì sao nhẹ?
+## Download
 
-| | Expressive Keyboard (gốc) | ExpressiveLite |
-| --- | --- | --- |
-| UI | Jetpack Compose + Material3 Expressive | Canvas vẽ thuần, không XML |
-| Dependencies | nhiều (material, plugin JS...) | **0** (chỉ Kotlin stdlib) |
-| Ngôn ngữ | 90+ layout | Tiếng Việt + Anh (QWERTY) |
-| Quyền | Internet, mic, vibration | **Vibration** duy nhất |
-| Kích thước APK | ~30–60MB | **~2–3MB** |
+Get the latest APK from [Releases](https://github.com/kotlalipopus/Expressive-Keyboard/releases/latest).
 
-Bị cắt bỏ vì nặng/lỗi dễ phát sinh: Compose + hiệu ứng MaterialShapes,
-plugin JavaScript, glide typing, 90+ layout, emoji engine, voice input,
-tự động cập nhật. Giữ lại những gì người dùng gõ tiếng Việt thật sự cần.
+Requires Android 8.0 or newer.
 
-## Tính năng
+## Features
 
-**Bộ gõ**
-- Telex + VNI, đổi nhanh bằng phím `T/V` trên bàn phím
-- Vị trí dấu chuẩn hiện đại (hoà, thuý), dấu tự nhảy khi gõ thêm phụ âm
-  (`luâ` + `t` → `luật`, `mo` + `j` + `t` → `một`)
-- Quý (`qu` + `i` → `y`), được (`dduowcj`), đường (`dduoowngf`)
-- Backspace phục hồi từng bước kiểu Laban: `chào` → `chao` → `cha`
-- Phím `VI/EN`: bật tắt gõ tiếng Việt, gõ tiếng Anh không bị biến đổi
+- **Typing:** word suggestions, autocorrect, glide (swipe) typing
+- **Languages:** 90+ layouts; Chinese (Pinyin, simplified and traditional) and Japanese (Romaji → Kana) input; Indic scripts (InScript)
+- **Emoji:** all Unicode 16 emoji, search in English and Russian, skin tones, built-in styles (Twemoji, Noto, Blob, OpenMoji)
+- **First-run setup:** new users pick a theme, how many expressive shapes they want and which features to keep
+- **Designs:** Material 3 Expressive, Material 3 (Google guidelines), Liquid Glass, Classic, Neon, Neumorphism, Samsung-like, Nothing-like — one tap
+- **Shapes:** lots of shapes, accents only, or no shapes at all (Settings → Colors & background)
+- **App language:** Russian or English
+- **Panels:** emoji, GIFs, clipboard, translator, voice input
+- **Look:** Material You colors, themes and skins, custom fonts (.ttf/.otf), a photo from your gallery behind the keys
+- **Layout:** key height and corner radius, spacing, keyboard width, one-handed mode
+- **Feedback:** adjustable vibration and sound
+- **Privacy:** incognito mode; suggestions and dictionary learning are turned off in password fields
+- **Plugins and mods:** custom buttons, shortcuts, layouts, themes and JavaScript scripts that can draw and animate over the keyboard, press keys and change layouts on the fly
 
-**Trải nghiệm (kiểu Laban Key / GBoard)**
-- Thanh gợi ý 3 từ song ngữ Việt–Anh (từ điển nhúng ~400 từ, không mạng)
-- Học từ người dùng: từ bạn hay dùng sẽ được ưu tiên gợi ý (tối đa 200 từ,
-  lưu cục bộ, xoá được trong Cài đặt)
-- Giữ phím `a e o u d i y` → dải dấu chọn trực tiếp (`a→ăâáàảãạ...`)
-- Tự viết hoa đầu câu; space 2 lần → dấu chấm
-- Hàng số tuỳ chọn, shift, mode số, phím cứng Enter/Backspace
+## Installation
 
-**Tuỳ biến**
-- 6 theme: Tối, AMOLED, Sáng, Navy, Pastel, Rừng
-- Cao phím 34–64dp, rung (điều chỉnh ms), âm thanh nhấn phím
+1. Download and install the APK from [Releases](https://github.com/kotlalipopus/Expressive-Keyboard/releases/latest).
+2. Open the app and enable the keyboard in system settings.
+3. Select Expressive Keyboard as your input method.
 
-**Quyền riêng tư**
-- Không Internet, không đọc danh bạ/bộ nhớ/vị trí — app **không thể** gửi
-  dữ liệu đi đâu, thiết kế từ Manifest (privacy by design)
+## Permissions
 
-## Build
+| Permission | Why |
+|---|---|
+| Internet | GIFs (Giphy), translator, downloading suggestion dictionaries, mods with the `network` permission |
+| Microphone | Voice input |
+| Vibration | Haptic feedback on key press |
 
-Yêu cầu JDK 17 + Android SDK 34 + Gradle 8.4+.
+Your typed text is not sent anywhere unless you use the translator yourself or install a mod
+that has both network and text-reading permissions.
 
-```bash
-git clone <repo> && cd ExpressiveLite
-echo "sdk.dir=/path/to/android-sdk" > local.properties
-gradle assembleDebug
-# APK: app/build/outputs/apk/debug/app-debug.apk
-```
+## Plugins and mods
 
-Hoặc push lên GitHub — workflow `.github/workflows/build.yml` tự build APK
-(tab Actions → artifact `expressivelite-apk`), không cần cài gì trên máy.
+Plugins are imported in **Settings → Plugins and mods**. The format and JavaScript API are described
+in [PLUGINS.md](PLUGINS.md) (in Russian); examples live in [`app/src/main/assets/plugins`](app/src/main/assets/plugins).
 
-## Cài đặt & dùng
+## Building from source
 
-1. Cài APK, mở app **ExpressiveLite**
-2. Nhấn "Mở cài đặt bàn phím hệ thống" → bật ExpressiveLite → OK
-3. Mở ô nhập chữ → chọn bàn phím ExpressiveLite
-4. Gõ `chaof` → **chào**; phím `T/V` đổi Telex/VNI; phím `VI/EN` tắt tiếng Việt
-
-## Kiểm thử engine
-
-Logic bộ gõ có bản mirror Python kèm bộ test (chạy không cần Android):
+You need Android Studio (or JDK 17 and Android SDK 35). The Expressive APIs come from
+`material3:1.5.0-alpha13`, the newest version that still builds with compileSdk 35 and AGP 8.7.
 
 ```bash
-python3 scripts/expressivelite_mirror.py   # 26 passed, 0 failed
+git clone https://github.com/kotlalipopus/Expressive-Keyboard.git
+cd Expressive-Keyboard
+./gradlew assembleDebug
 ```
 
-Các case: telex/vni đầy đủ dấu, âm kép (đường, được), vị trí dấu chuẩn
-(hoà/thuý), dấu nhảy theo phụ âm cuối (luật), qu→quỹ, nâng vần ô/một,
-phục hồi backspace nhiều bước.
+Install Android NDK (Side by side) version `28.2.13676358` from the Android Studio SDK Manager to build QuickJS.
+The APK will be in `app/build/outputs/apk/debug/`.
 
-## Giới hạn
+To enable GIF search, put your own Giphy key into `GIPHY_API_KEY` in
+`app/src/main/java/com/expressive/keyboard/Common.kt`. Without a key, a built-in GIF set is used.
 
-- Từ điển gợi ý nhúng là danh sách tần suất cao (~400 từ), không phải bộ
-  dự đoán NGram — đủ gọn cho app 2–3MB
-- Vần `cuộc/giết` cần gõ cặp `oo`: `ddcuooccs` (giới hạn chung của Telex
-  không từ điển, giống unikey mặc định)
-- Không hổ trợ layout khác QWERTY
+## License
 
-## Cấu trúc mã nguồn
-
-```
-app/src/main/java/com/expressivelite/ime/
-├── ExpressiveIME.kt     # InputMethodService: buffer, gợi ý, tự viết hoa
-├── LiteEngine.kt        # Telex + VNI, phục hồi từ gốc (thuần logic)
-├── KeyboardView.kt      # Vẽ Canvas: phím, thanh gợi ý, dải dấu giữ phím
-├── Dictionary.kt        # Từ điển VI/EN nhúng + thuật toán gợi ý
-├── Theme.kt             # 6 theme màu
-├── Prefs.kt             # SharedPreferences + từ đã học
-└── SettingsActivity.kt  # Cài đặt dựng bằng code, không XML layout
-```
-
-License: MIT.
+[MIT](LICENSE)
