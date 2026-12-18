@@ -10,14 +10,14 @@ import kotlin.random.Random
  * Запуск: ./gradlew :app:testDebugUnitTest --tests '*PhraseEval*'
  */
 class PhraseEval {
-    private fun words(code: String) = File("src/main/assets/dict/$code.txt").readLines().map { it.trim() }.filter { it.isNotEmpty() }
+    private fun words(code: String) = File("src/test/resources/dict/$code.txt").readLines().map { it.trim() }.filter { it.isNotEmpty() }
 
     private fun model(code: String): BigramModel? =
-        File("src/main/assets/dict/${code}_bi.txt").takeIf { it.exists() }?.let { BigramModel(it.readLines()) }
+        File("src/test/resources/dict/${code}_bi.txt").takeIf { it.exists() }?.let { BigramModel(it.readLines()) }
 
     /** Тройки: «слово слово следующее/вес» → контекст «слово|слово», как в Dictionaries.readTrigrams. */
     private fun trigrams(code: String): BigramModel? =
-        File("src/main/assets/dict/${code}_tri.txt").takeIf { it.exists() }?.let { f ->
+        File("src/test/resources/dict/${code}_tri.txt").takeIf { it.exists() }?.let { f ->
             BigramModel(f.readLines().mapNotNull { l -> val a = l.indexOf(' '); if (a <= 0) null else l.substring(0, a) + "|" + l.substring(a + 1) })
         }
 

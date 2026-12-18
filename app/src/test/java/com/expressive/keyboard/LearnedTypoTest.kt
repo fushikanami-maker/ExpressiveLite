@@ -10,7 +10,7 @@ class LearnedTypoTest {
     @Test
     fun typoOfFrequentWordStaysCorrected() {
         val ru = Languages.RU
-        val dict = File("src/main/assets/dict/ru.txt").readLines().map { it.trim() }.filter { it.isNotEmpty() }
+        val dict = File("src/test/resources/dict/ru.txt").readLines().map { it.trim() }.filter { it.isNotEmpty() }
         WordPredictorEngine.installDictionary(ru, dict, emptyList(), emptyMap())
         WordPredictorEngine.clearUserData()
         assertEquals("привет", WordPredictorEngine.autoCorrectionFor("привит", ru, "NORMAL"))

@@ -28,7 +28,7 @@ class PredictionTest {
 
     @Test
     fun realDictionaryCompletes() {
-        val entries = RareWords.parse(File("src/main/assets/dict/ru_more.txt").readLines())
+        val entries = RareWords.parse(File("src/test/resources/dict/ru_more.txt").readLines())
         val r = RareWords(entries, 50_000)
         val out = r.completions("респонд", 3)
         assertTrue(out.toString(), out.isNotEmpty() && out.all { it.first.startsWith("респонд") })

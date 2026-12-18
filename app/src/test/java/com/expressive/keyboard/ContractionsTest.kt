@@ -15,7 +15,7 @@ class ContractionsTest {
     private val keyH = 190f
 
     private fun enWords(): List<String> =
-        File("src/main/assets/dict/en.txt").readLines().map { it.trim() }.filter { it.isNotEmpty() }
+        File("src/test/resources/dict/en.txt").readLines().map { it.trim() }.filter { it.isNotEmpty() }
 
     @Test
     fun contractionsAreInsertedAmongFrequentWords() {

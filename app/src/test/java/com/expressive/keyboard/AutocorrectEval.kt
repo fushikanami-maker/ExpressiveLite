@@ -11,16 +11,16 @@ import kotlin.random.Random
  */
 class AutocorrectEval {
     private fun words(code: String): List<String> =
-        File("src/main/assets/dict/$code.txt").readLines().map { it.trim() }.filter { it.isNotEmpty() }
+        File("src/test/resources/dict/$code.txt").readLines().map { it.trim() }.filter { it.isNotEmpty() }
 
     /** Редкие слова в порядке частоты (в файле они по алфавиту, с местом). */
     private fun rare(code: String): List<String> =
-        RareWords.parse(File("src/main/assets/dict/${code}_more.txt").readLines()).sortedBy { it.second }.map { it.first }
+        RareWords.parse(File("src/test/resources/dict/${code}_more.txt").readLines()).sortedBy { it.second }.map { it.first }
 
     private fun rareEntries(words: List<String>) = words.mapIndexed { i, w -> w to i }
 
     private fun typos(code: String): Map<String, String> =
-        File("src/main/assets/dict/${code}_typos.txt").readLines().mapNotNull { l -> l.split(' ').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+        File("src/test/resources/dict/${code}_typos.txt").readLines().mapNotNull { l -> l.split(' ').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
 
     /** Палец: разброс вокруг центра клавиши в долях её ширины/высоты. */
     private class Finger(val sx: Float, val sy: Float)

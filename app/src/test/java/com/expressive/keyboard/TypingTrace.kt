@@ -8,7 +8,7 @@ import java.io.File
  * Отчёт: build/eval/trace.txt. Запуск: ./gradlew :app:testDebugUnitTest --tests '*TypingTrace*'
  */
 class TypingTrace {
-    private fun lines(name: String) = File("src/main/assets/dict/$name").takeIf { it.exists() }?.readLines().orEmpty()
+    private fun lines(name: String) = File("src/test/resources/dict/$name").takeIf { it.exists() }?.readLines().orEmpty()
 
     private fun install(lang: KeyboardLanguage, code: String) {
         val words = lines("$code.txt").map { it.trim() }.filter { it.isNotEmpty() }
