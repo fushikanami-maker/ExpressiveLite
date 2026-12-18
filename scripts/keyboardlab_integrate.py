@@ -1,0 +1,427 @@
+#!/usr/bin/env python3
+from pathlib import Path
+
+ROOT = Path(".")
+APP = ROOT / "app"
+SERVICE = APP / "src/main/java/com/expressive/keyboard/KeyboardService.kt"
+LANGUAGES = APP / "src/main/java/com/expressive/keyboard/Languages.kt"
+SETTINGS = APP / "src/main/java/com/expressive/keyboard/KeyboardSettings.kt"
+
+
+def replace_once(path: Path, old: str, new: str, label: str) -> None:
+    content = path.read_text(encoding="utf-8")
+    count = content.count(old)
+    if count != 1:
+        raise SystemExit(
+            f"Integration safety check failed for {label}: expected 1 anchor, found {count} in {path}"
+        )
+    path.write_text(content.replace(old, new, 1), encoding="utf-8")
+
+
+replace_once(
+    ROOT / "build.gradle.kts",
+    r'''    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+''',
+    r'''    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+    id("org.jetbrains.kotlin.jvm") version "2.0.21" apply false
+''',
+    "register Kotlin/JVM plugin",
+)
+replace_once(
+    ROOT / "settings.gradle.kts",
+    'include(":app")',
+    'include(":app", ":telexcore")',
+    "include telexcore module",
+)
+replace_once(
+    APP / "build.gradle.kts",
+    r'''dependencies {
+    val composeBom = platform("androidx.compose:compose-bom:2025.06.00")''',
+    r'''dependencies {
+    implementation(project(":telexcore"))
+
+    val composeBom = platform("androidx.compose:compose-bom:2025.06.00")''',
+    "add Telex engine dependency",
+)
+
+replace_once(
+    LANGUAGES,
+    r'''    fun enabled(settings: KeyboardSettings): List<KeyboardLanguage> {
+        applyUserLayouts(settings.langLayouts)
+        return settings.languages.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().mapNotNull(::byId)
+            .ifEmpty { listOf(RU, EN).map(::withUser) }
+    }''',
+    r'''    fun enabled(settings: KeyboardSettings): List<KeyboardLanguage> {
+        applyUserLayouts(settings.langLayouts)
+        val requested = settings.languages.split(',').map { it.trim() }
+            .filter { it == "en" || it == "vi" }.distinct().toMutableList()
+        listOf("en", "vi").forEach { if (it !in requested) requested += it }
+        return requested.mapNotNull(::byId).map(::withUser)
+    }''',
+    "restrict selectable languages",
+)
+replace_once(
+    SETTINGS,
+    'val languages: String = "ru,en"',
+    'val languages: String = "en,vi"',
+    "default keyboard languages",
+)
+replace_once(
+    SETTINGS,
+    'p.getString("languages", "ru,en")',
+    'p.getString("languages", "en,vi")',
+    "persisted keyboard language fallback",
+)
+
+replace_once(
+    SERVICE,
+    "package com.expressive.keyboard\n",
+    "package com.expressive.keyboard\n\nimport com.viettelex.telexcore.TelexAction\nimport com.viettelex.telexcore.TelexEngine\n",
+    "import Telex engine",
+)
+replace_once(
+    SERVICE,
+    '    private var rawComposing = ""',
+    '    private var rawComposing = ""\n    private var telexEngine = newTelexEngine()',
+    "create IME Telex state",
+)
+replace_once(
+    SERVICE,
+    "    private fun composeRaw(c: Composer, raw: String): String = when (c) {",
+    r'''    private fun newTelexEngine(): TelexEngine = TelexEngine().apply {
+        contextualEnglish = true
+        englishWordRestore = true
+    }
+
+    private fun resetTelexEngine() {
+        telexEngine = newTelexEngine()
+    }
+
+    private fun composeRaw(c: Composer, raw: String): String = when (c) {''',
+    "configure mixed-language Telex",
+)
+replace_once(
+    SERVICE,
+    "        Composer.TELEX -> Telex.compose(raw)",
+    "        Composer.TELEX -> if (raw == telexEngine.rawKeystrokes) telexEngine.composed else Telex.compose(raw)",
+    "use stateful Telex output",
+)
+
+replace_once(
+    SERVICE,
+    r'''        if (flags.directTyping || (!flags.suggestions && (comp == Composer.NONE || Cjk.isCjk(comp)))) {
+            icCommit(ic, composing + text)''',
+    r'''        if (flags.directTyping || (!flags.suggestions && (comp == Composer.NONE || Cjk.isCjk(comp)))) {
+            if (comp == Composer.TELEX) {
+                rawComposing = ""
+                resetTelexEngine()
+            }
+            icCommit(ic, composing + text)''',
+    "direct-typing reset",
+)
+replace_once(
+    SERVICE,
+    r'''        if (glideWord && composing.isNotEmpty() && (compoundLetter || ch?.isLetter() == true)) {
+            learn(lastCommittedWord, composing)
+            lastCommittedWord = composing
+            icCommit(ic, "$composing ")
+        }''',
+    r'''        if (glideWord && composing.isNotEmpty() && (compoundLetter || ch?.isLetter() == true)) {
+            val word = if (comp == Composer.TELEX && rawComposing.isNotEmpty()) {
+                telexEngine.commitText(autoRestore = true)
+            } else composing
+            if (comp == Composer.TELEX) {
+                rawComposing = ""
+                telexEngine.noteBoundaryCharacter(' ')
+            }
+            if (word.isNotEmpty()) {
+                learn(lastCommittedWord, word)
+                lastCommittedWord = word
+            }
+            icCommit(ic, "$word ")
+        }''',
+    "glide word boundary",
+)
+replace_once(
+    SERVICE,
+    "        if (compoundLetter || phoneticSign || ",
+    r'''        if (comp == Composer.TELEX && ch != null && (ch == '\'' || ch == '-') && composing.isNotEmpty()) {
+            commitWithBoundary(ic, text)
+            return
+        }
+        if (compoundLetter || phoneticSign || ''',
+    "Telex apostrophe and hyphen boundary",
+)
+replace_once(
+    SERVICE,
+    r'''            if (comp != Composer.NONE) {
+                // слово собирается из нажатых клавиш: ㅎㅏㄴ → 한, tieengs → tiếng
+                if (composeRaw(comp, rawComposing) != composing) rawComposing = composing
+                rawComposing += text
+                icSetComposing(ic, composeRaw(comp, rawComposing))
+            } else {''',
+    r'''            if (comp != Composer.NONE) {
+                if (comp == Composer.TELEX) {
+                    if (telexEngine.rawKeystrokes != rawComposing || telexEngine.composed != composing) {
+                        val replay = rawComposing
+                        resetTelexEngine()
+                        replay.forEach { telexEngine.feed(it) }
+                    }
+                    var passthrough = false
+                    text.forEach { if (telexEngine.feed(it) == TelexAction.Passthrough) passthrough = true }
+                    if (passthrough) {
+                        val prefix = telexEngine.commitText(autoRestore = false)
+                        icCommit(ic, prefix + text)
+                        rawComposing = ""
+                        resetTelexEngine()
+                        schedulePredictions()
+                        return
+                    }
+                    rawComposing = telexEngine.rawKeystrokes
+                    icSetComposing(ic, telexEngine.composed)
+                } else {
+                    if (composeRaw(comp, rawComposing) != composing) rawComposing = composing
+                    rawComposing += text
+                    icSetComposing(ic, composeRaw(comp, rawComposing))
+                }
+            } else {''',
+    "feed Telex keystrokes",
+)
+replace_once(
+    SERVICE,
+    r'''    private fun commitWithBoundary(ic: InputConnection, suffix: String) {
+        if (suffix.isNotBlank()) tokenHasSymbol = true''',
+    r'''    private fun commitWithBoundary(ic: InputConnection, suffix: String) {
+        if (suffix.isNotBlank()) tokenHasSymbol = true
+        if (kb.language.composer == Composer.TELEX && rawComposing.isNotEmpty()) {
+            val boundary = suffix.firstOrNull() ?: '\u0000'
+            val word = telexEngine.commitText(autoRestore = true, boundary = boundary)
+            icCommit(ic, word + suffix)
+            if (word.isNotEmpty()) {
+                learn(lastCommittedWord, word)
+                lastCommittedWord = word
+            }
+            rawComposing = ""
+            suffix.forEach { telexEngine.noteBoundaryCharacter(it) }
+            undo = null
+            autoSpace = false
+            if (suffix.firstOrNull()?.let { it in ".!?" } == true) requestAutoCap()
+            schedulePredictions()
+            return
+        }''',
+    "Telex commit at boundaries",
+)
+replace_once(
+    SERVICE,
+    "            if (comp != Composer.NONE && rawComposing.isNotEmpty() && composeRaw(comp, rawComposing) == composing) {",
+    r'''            if (comp == Composer.TELEX && rawComposing.isNotEmpty()) {
+                if (telexEngine.rawKeystrokes != rawComposing) {
+                    val replay = rawComposing
+                    resetTelexEngine()
+                    replay.forEach { telexEngine.feed(it) }
+                }
+                telexEngine.backspace()
+                rawComposing = telexEngine.rawKeystrokes
+                val current = telexEngine.composed
+                if (current.isEmpty()) icCommit(ic, "") else icSetComposing(ic, current)
+                schedulePredictions()
+                return
+            }
+            if (comp != Composer.NONE && rawComposing.isNotEmpty() && composeRaw(comp, rawComposing) == composing) {''',
+    "Telex backspace",
+)
+replace_once(
+    SERVICE,
+    r'''        if (composing.isNotEmpty()) {
+            ic.finishComposingText()
+            composing = ""
+            composingStart = -1
+        }
+        ic.deleteSurroundingText(t.length, 0)''',
+    r'''        if (composing.isNotEmpty()) finishComposing(ic)
+        ic.deleteSurroundingText(t.length, 0)''',
+    "shortcut finalization",
+)
+
+replace_once(
+    SERVICE,
+    r'''    private fun finishComposing(ic: InputConnection) {
+        if (composing.isEmpty()) return
+        learn(lastCommittedWord, composing)
+        ic.finishComposingText()
+        composing = ""
+        composingStart = -1
+    }''',
+    r'''    private fun finishComposing(ic: InputConnection) {
+        if (composing.isEmpty()) return
+        if (kb.language.composer == Composer.TELEX && rawComposing.isNotEmpty()) {
+            val word = telexEngine.commitText(autoRestore = true)
+            rawComposing = ""
+            icCommit(ic, word)
+            if (word.isNotEmpty()) {
+                learn(lastCommittedWord, word)
+                lastCommittedWord = word
+            }
+            telexEngine.resetContext()
+            return
+        }
+        learn(lastCommittedWord, composing)
+        ic.finishComposingText()
+        composing = ""
+        composingStart = -1
+    }''',
+    "finish Telex composition",
+)
+replace_once(
+    SERVICE,
+    r'''        currentInputConnection?.let { ic ->
+            if (composing.isNotEmpty()) {
+                learn(lastCommittedWord, composing)
+                lastCommittedWord = composing
+                ic.finishComposingText()
+                composing = ""
+                composingStart = -1
+            }
+        }
+        rawComposing = ""
+        undo = null
+        if (kb.language == lang) return''',
+    r'''        currentInputConnection?.let { ic ->
+            if (composing.isNotEmpty()) finishComposing(ic)
+        }
+        rawComposing = ""
+        undo = null
+        if (kb.language == lang) return
+        resetTelexEngine()''',
+    "language switch finalization",
+)
+replace_once(
+    SERVICE,
+    r'''        if (composing.isNotEmpty()) {
+            // Enter тоже исправляет последнее слово — как пробел: в чатах сообщение уходит по Enter без пробела в конце''',
+    r'''        if (kb.language.composer == Composer.TELEX && rawComposing.isNotEmpty()) {
+            val word = telexEngine.commitText(autoRestore = true)
+            icCommit(ic, word)
+            if (word.isNotEmpty()) {
+                learn(lastCommittedWord, word)
+                lastCommittedWord = word
+            }
+            rawComposing = ""
+            telexEngine.noteBoundaryCharacter('\n')
+        } else if (composing.isNotEmpty()) {
+            // Enter тоже исправляет последнее слово — как пробел: в чатах сообщение уходит по Enter без пробела в конце''',
+    "Telex Enter finalization",
+)
+replace_once(
+    SERVICE,
+    r'''        val word = composing
+        if (word.isNotEmpty()) {
+            learn(lastCommittedWord, word)
+            lastCommittedWord = word
+        }
+        val committed = icCommit(ic, word + text)''',
+    r'''        val isTelex = kb.language.composer == Composer.TELEX && rawComposing.isNotEmpty()
+        val word = if (isTelex) telexEngine.commitText(autoRestore = true) else composing
+        if (isTelex) rawComposing = ""
+        if (word.isNotEmpty()) {
+            learn(lastCommittedWord, word)
+            lastCommittedWord = word
+        }
+        val committed = icCommit(ic, word + text)''',
+    "text insertion finalization",
+)
+
+replace_once(
+    SERVICE,
+    "        super.onFinishInputView(finishingInput)\n",
+    "        super.onFinishInputView(finishingInput)\n        currentInputConnection?.let { if (composing.isNotEmpty()) finishComposing(it) }\n",
+    "finish view commits composition",
+)
+replace_once(
+    SERVICE,
+    r'''        rawComposing = ""
+        undo = null
+        autoSpace = false
+        // «Отменить» правку ИИ относится только к этому полю и этому показу клавиатуры''',
+    r'''        rawComposing = ""
+        resetTelexEngine()
+        undo = null
+        autoSpace = false
+        // «Отменить» правку ИИ относится только к этому полю и этому показу клавиатуры''',
+    "finish view engine reset",
+)
+replace_once(
+    SERVICE,
+    r'''        rawComposing = ""
+        undo = null
+        autoSpace = false
+        lastActionWasSpace = false
+        lastCommittedWord = ""''',
+    r'''        rawComposing = ""
+        resetTelexEngine()
+        undo = null
+        autoSpace = false
+        lastActionWasSpace = false
+        lastCommittedWord = ""''',
+    "new input engine reset",
+)
+replace_once(
+    SERVICE,
+    r'''        rawComposing = ""
+        undo = null
+        autoSpace = false
+        tapWord = null''',
+    r'''        rawComposing = ""
+        resetTelexEngine()
+        undo = null
+        autoSpace = false
+        tapWord = null''',
+    "recovery engine reset",
+)
+
+test_path = APP / "src/test/java/com/expressive/keyboard/VietTelexIntegrationTest.kt"
+test_path.parent.mkdir(parents=True, exist_ok=True)
+test_path.write_text(r'''package com.expressive.keyboard
+
+import com.viettelex.telexcore.TelexEngine
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class VietTelexIntegrationTest {
+    @Test
+    fun telexComposesVietnamese() {
+        val engine = TelexEngine()
+        "tieengs".forEach { engine.feed(it) }
+        assertEquals("tiếng", engine.commitText(autoRestore = true))
+    }
+
+    @Test
+    fun plainEnglishIsRestoredAtWordBoundary() {
+        val engine = TelexEngine().apply { contextualEnglish = true }
+        "hello".forEach { engine.feed(it) }
+        assertEquals("hello", engine.commitText(autoRestore = true, boundary = ' '))
+    }
+
+    @Test
+    fun keyboardExposesOnlyEnglishAndVietnamese() {
+        val settings = KeyboardSettings(languages = "ru,en,fr")
+        assertEquals(listOf("en", "vi"), Languages.enabled(settings).map { it.id })
+    }
+}
+''', encoding="utf-8")
+
+(ROOT / "THIRD_PARTY_NOTICES.md").write_text(
+    """# Third-party source notices
+
+- Expressive Keyboard base: https://github.com/kotlalipopus/Expressive-Keyboard
+  Its original MIT license is retained in LICENSE.
+- VietTelex engine: https://github.com/ptrinh/VietTelex
+  Its engine module is copied into telexcore/ and its MIT license is retained
+  in telexcore/LICENSE-VietTelex.txt.
+
+Pinned upstream snapshots are recorded in .github/workflows/keyboardlab-baseline.yml.
+""",
+    encoding="utf-8",
+)
+
+print("KeyboardLab integration patches applied successfully.")
