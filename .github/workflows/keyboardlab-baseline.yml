@@ -142,17 +142,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
-            set -eu
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell am start -W -n com.expressive.keyboard.debug/.MainActivity
-            IME_ID="com.expressive.keyboard.debug/com.expressive.keyboard.ComposeKeyboardService"
-            adb shell ime enable "$IME_ID"
-            adb shell ime set "$IME_ID"
-            CURRENT_IME="$(adb shell settings get secure default_input_method | tr -d '\r')"
-            echo "Selected IME: $CURRENT_IME"
-            echo "$CURRENT_IME" | grep -F "$IME_ID"
-            adb shell dumpsys input_method | grep -F "$IME_ID"
-            ./gradlew connectedDebugAndroidTest --no-daemon --max-workers=2 -Dorg.gradle.java.home="$JAVA_HOME" -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m"
+            adb install -r app/build/outputs/apk/debug/app-debug.apk && adb shell ime list -a | grep -F 'com.expressive.keyboard.debug/com.expressive.keyboard.ComposeKeyboardService' && adb shell ime enable com.expressive.keyboard.debug/com.expressive.keyboard.ComposeKeyboardService && adb shell ime set com.expressive.keyboard.debug/com.expressive.keyboard.ComposeKeyboardService && adb shell settings get secure default_input_method | grep -F 'com.expressive.keyboard.debug/com.expressive.keyboard.ComposeKeyboardService' && adb shell dumpsys input_method | grep -F 'com.expressive.keyboard.debug/com.expressive.keyboard.ComposeKeyboardService' && ./gradlew connectedDebugAndroidTest --no-daemon --max-workers=2 -Dorg.gradle.java.home="$JAVA_HOME" -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m"
 
       - name: Upload APKs and test reports
         if: always()
