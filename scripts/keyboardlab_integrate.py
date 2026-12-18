@@ -213,6 +213,12 @@ replace_once(
 replace_once(
     SERVICE,
     r'''            if (comp != Composer.NONE) {
+                // слово собирается из нажатых клавиш: ㅎㅏㄴ → 한, tieengs → tiếng
+                if (composeRaw(comp, rawComposing) != composing) rawComposing = composing
+                rawComposing += text
+                icSetComposing(ic, composeRaw(comp, rawComposing))
+            } else {''',
+    r'''            if (comp != Composer.NONE) {
                 if (comp == Composer.TELEX) {
                     if (telexEngine.rawKeystrokes != rawComposing || telexEngine.composed != composing) {
                         val replay = rawComposing
@@ -232,31 +238,6 @@ replace_once(
                     }
                     rawComposing = telexEngine.rawKeystrokes
                     icSetComposing(ic, update.composed)
-                } else {
-                    if (composeRaw(comp, rawComposing) != composing) rawComposing = composing
-                    rawComposing += text
-                    icSetComposing(ic, composeRaw(comp, rawComposing))
-                }
-            } else {''',
-    r'''            if (comp != Composer.NONE) {
-                if (comp == Composer.TELEX) {
-                    if (telexEngine.rawKeystrokes != rawComposing || telexEngine.composed != composing) {
-                        val replay = rawComposing
-                        resetTelexEngine()
-                        replay.forEach { telexEngine.feed(it) }
-                    }
-                    var passthrough = false
-                    text.forEach { if (telexEngine.feed(it) == TelexAction.Passthrough) passthrough = true }
-                    if (passthrough) {
-                        val prefix = telexEngine.commitText(autoRestore = false)
-                        icCommit(ic, prefix + text)
-                        rawComposing = ""
-                        resetTelexEngine()
-                        schedulePredictions()
-                        return
-                    }
-                    rawComposing = telexEngine.rawKeystrokes
-                    icSetComposing(ic, telexEngine.composed)
                 } else {
                     if (composeRaw(comp, rawComposing) != composing) rawComposing = composing
                     rawComposing += text
