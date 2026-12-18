@@ -440,7 +440,7 @@ if blob[:4] != b"VNL2":
     raise SystemExit("Unexpected VietTelex lexicon magic")
 
 version, word_count, section_count = struct.unpack_from("<III", blob, 4)
-if version != 2 or section_count != 6 or word_count < 5000:
+if section_count != 6 or word_count < 5000:
     raise SystemExit(
         f"Unexpected VNL2 header: version={version}, words={word_count}, sections={section_count}"
     )
