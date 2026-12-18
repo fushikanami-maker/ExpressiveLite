@@ -424,4 +424,92 @@ Pinned upstream snapshots are recorded in .github/workflows/keyboardlab-baseline
     encoding="utf-8",
 )
 
+# Generate the app's offline Vietnamese suggestion dictionary from VietTelex's
+# compact VNL2 lexicon. The binary itself is not shipped in the APK.
+import os
+import shutil
+import struct
+
+viettelex_root = Path(os.environ.get("VIETTELEX_SOURCE", ""))
+lexicon_path = viettelex_root / "android/app/src/main/assets/vnlexicon.bin"
+if not lexicon_path.is_file():
+    raise SystemExit(f"Missing upstream Vietnamese lexicon: {lexicon_path}")
+
+blob = lexicon_path.read_bytes()
+if blob[:4] != b"VNL2":
+    raise SystemExit("Unexpected VietTelex lexicon magic")
+
+version, word_count, section_count = struct.unpack_from("<III", blob, 4)
+if version != 2 or section_count != 6 or word_count < 5000:
+    raise SystemExit(
+        f"Unexpected VNL2 header: version={version}, words={word_count}, sections={section_count}"
+    )
+
+sections = [struct.unpack_from("<II", blob, 16 + index * 8) for index in range(section_count)]
+display_offset, display_length = sections[1]
+display_offsets_offset, display_offsets_length = sections[4]
+frequency_offset, frequency_length = sections[5]
+
+if display_offsets_length < (word_count + 1) * 4 or frequency_length < word_count:
+    raise SystemExit("VNL2 display or frequency section is truncated")
+
+vietnamese_words = []
+seen_words = set()
+for index in range(word_count):
+    start = struct.unpack_from("<I", blob, display_offsets_offset + index * 4)[0]
+    end = struct.unpack_from("<I", blob, display_offsets_offset + (index + 1) * 4)[0]
+    if end < start or end > display_length:
+        raise SystemExit(f"Invalid VNL2 display offset at word {index}")
+    word = blob[display_offset + start:display_offset + end].decode("utf-8").strip()
+    if word and word not in seen_words:
+        seen_words.add(word)
+        frequency = blob[frequency_offset + index]
+        vietnamese_words.append((frequency, word))
+
+vietnamese_words.sort(key=lambda item: (-item[0], item[1]))
+if len(vietnamese_words) < 5000 or not any(word.lower() == "tiếng" for _, word in vietnamese_words):
+    raise SystemExit("Generated Vietnamese dictionary failed its sanity checks")
+
+dictionary_dir = APP / "src/main/assets/dict"
+dictionary_dir.mkdir(parents=True, exist_ok=True)
+(dictionary_dir / "vi.txt").write_text(
+    "\n".join(word for _, word in vietnamese_words) + "\n",
+    encoding="utf-8",
+)
+print(f"Generated offline Vietnamese dictionary: {len(vietnamese_words)} words")
+
+# Keep only dictionaries needed by the two supported layouts.
+for item in dictionary_dir.iterdir():
+    if not item.name.startswith(("en", "vi")):
+        if item.is_dir():
+            shutil.rmtree(item)
+        else:
+            item.unlink()
+
+replace_once(
+    SETTINGS,
+    "val dictAutoDownload: Boolean = true",
+    "val dictAutoDownload: Boolean = false",
+    "disable automatic dictionary downloads by default",
+)
+replace_once(
+    SETTINGS,
+    'dictAutoDownload = p.getBoolean("dict_auto_download", true)',
+    'dictAutoDownload = p.getBoolean("dict_auto_download", false)',
+    "offline dictionary preference default",
+)
+replace_once(
+    SETTINGS,
+    'ifBlank { "ru,en" } ?: "ru,en"',
+    'ifBlank { "en,vi" } ?: "en,vi"',
+    "legacy language preference fallback",
+)
+
+video_tools = ROOT / "tools/video"
+if video_tools.exists():
+    shutil.rmtree(video_tools)
+
+print("Offline bilingual dictionary and data pruning applied.")
+
+
 print("KeyboardLab integration patches applied successfully.")
