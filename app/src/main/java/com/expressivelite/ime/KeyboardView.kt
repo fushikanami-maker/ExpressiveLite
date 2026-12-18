@@ -121,7 +121,7 @@ class KeyboardView(
             Key("", Codes.NUMBERS, "123", 1.3f, true),
             Key("", Codes.MODE_SWITCH, if (vietOn) "VI" else "EN", 1.3f, true),
             Key("", Codes.SPACE, "space", 5f, false),
-            Key(".", ".", '.', 1.2f, false),
+            Key(".", '.'.code, ".", 1.2f, false),
             Key("", Codes.SETTINGS, "⚙", 1.3f, true)
         )
         val rows = mutableListOf(r1, r2, r3, r4)
@@ -151,9 +151,9 @@ class KeyboardView(
 
         // ---- thanh gợi ý ----
         if (showBar()) {
-            val cw = w / suggestions.size
+            val cw = w.toFloat() / suggestions.size
             for ((i, s) in suggestions.withIndex()) {
-                rect.set(i * cw + 2, y, (i + 1) * cw - 2, y + barH)
+                rect.set(i * cw + 2f, y, (i + 1) * cw - 2f, y + barH)
                 paint.color = theme.keyBgAlt
                 canvas.drawRoundRect(rect, corner, corner, paint)
                 paint.color = theme.accent

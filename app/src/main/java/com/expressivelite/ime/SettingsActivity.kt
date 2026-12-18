@@ -46,7 +46,7 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             val d = GradientDrawable()
             d.setColor(0xFF1F1F27.toInt())
-            d.cornerRadius = dp(14)
+            d.cornerRadius = dp(14).toFloat()
             background = d
             setPadding(dp(16), dp(4), dp(16), dp(4))
         }
@@ -66,9 +66,11 @@ class SettingsActivity : Activity() {
             }
             val sw = Switch(this@SettingsActivity).apply {
                 isChecked = value
-                onCheckedChangeListener = CompoundButton.OnCheckedChangeListener { _, v ->
-                    onChange(v)
-                }
+                setOnCheckedChangeListener(
+                    CompoundButton.OnCheckedChangeListener { _, v ->
+                        onChange(v)
+                    }
+                )
             }
             row.addView(tv)
             row.addView(sw)
@@ -204,7 +206,7 @@ class SettingsActivity : Activity() {
                 setAllCaps(false)
                 setTextColor(if (current == value) Color.WHITE else 0xFF9E9EA8.toInt())
                 val d = GradientDrawable().apply {
-                    cornerRadius = dp(10)
+                    cornerRadius = dp(10).toFloat()
                     setColor(if (current == value) 0xFF4C8DFF.toInt() else 0xFF2A2A33.toInt())
                 }
                 background = d
@@ -232,7 +234,7 @@ class SettingsActivity : Activity() {
         ThemeManager.themes.forEachIndexed { i, t ->
             val v = View(this).apply {
                 val d = GradientDrawable().apply {
-                    cornerRadius = dp(10)
+                    cornerRadius = dp(10).toFloat()
                     setColor(t.keyBg)
                     setStroke(dp(2), if (i == prefs.themeIndex) t.accent else 0x00000000)
                 }

@@ -66,7 +66,7 @@ class ExpressiveIME : InputMethodService() {
         keyboard.suggestions = if (!prefs.suggestionsOn || buf.length < 1) {
             emptyList()
         } else {
-            val ascii = LiteEngine.ascii(buf)
+            val ascii = VietEngine.ascii(buf)
             // chỉ gợi ý khi từ đang gõ thuần chữ cái latin
             if (ascii.isEmpty() || !ascii.all { it in 'a'..'z' }) emptyList()
             else Dictionary.suggest(ascii, prefs.learnedWords(), !keyboard.vietOn)
@@ -106,7 +106,7 @@ class ExpressiveIME : InputMethodService() {
     private fun commitSpace() {
         val ic = currentInputConnection ?: return
         // học từ vừa chốt nếu có dấu tiếng Việt (không có sẵn trong từ điển ascii)
-        val ascii = LiteEngine.ascii(buf)
+        val ascii = VietEngine.ascii(buf)
         if (ascii.length >= 2 && ascii.all { it in 'a'..'z' }) learnWord(buf)
         // double-space -> dấu chấm
         if (prefs.doubleSpacePeriod && buf.isEmpty()) {
@@ -162,9 +162,9 @@ class ExpressiveIME : InputMethodService() {
         val upper = c.isUpperCase() || (buf.isEmpty() && shouldAutoCapitalize())
         if (buf.isEmpty()) startUpper = upper
         val result = if (prefs.method == "telex")
-            LiteEngine.telexKey(buf.lowercase(), c.lowercaseChar())
+            VietEngine.telexKey(buf.lowercase(), c.lowercaseChar())
         else
-            LiteEngine.vniKey(buf.lowercase(), c.lowercaseChar())
+            VietEngine.vniKey(buf.lowercase(), c.lowercaseChar())
 
         val (rawBuf, consumed, tone) = result
         val newBuf = if (startUpper && rawBuf.isNotEmpty())
@@ -185,7 +185,7 @@ class ExpressiveIME : InputMethodService() {
                 var b2 = buf + c
                 var replaced = false
                 if (lastTone != null && isConsonantInput(c)) {
-                    val b3 = LiteEngine.replaceTone(b2, lastTone!!)
+                    val b3 = VietEngine.replaceTone(b2, lastTone!!)
                     if (b3 != b2) { b2 = b3; replaced = true }
                 }
                 if (replaced) {
@@ -218,7 +218,7 @@ class ExpressiveIME : InputMethodService() {
         val ic = currentInputConnection ?: return
         if (buf.isNotEmpty() && sentLen > 0) {
             ic.deleteSurroundingText(sentLen, 0)
-            val restored = LiteEngine.restoreOneStep(buf.dropLast(1))
+            val restored = VietEngine.restoreOneStep(buf.dropLast(1))
             buf = restored
             lastTone = null
             if (restored.isNotEmpty()) {
