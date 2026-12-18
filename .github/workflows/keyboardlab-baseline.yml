@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - keyboardlab/remote-baseline
+    paths-ignore:
+      - '**'
   workflow_dispatch:
 
 permissions:
@@ -16,28 +18,35 @@ concurrency:
 jobs:
   upstream-baseline:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Checkout KeyboardLab branch
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages for Expressive Keyboard
+      - name: Configure preinstalled Android SDK
+        shell: bash
         run: |
-          sdkmanager --install \
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$SDK_ROOT/cmdline-tools"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -perm -u+x | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "ndk;28.2.13676358"
-          yes | sdkmanager --licenses
 
       - name: Checkout pinned upstream projects
         run: |
@@ -47,7 +56,7 @@ jobs:
           git clone https://github.com/ptrinh/VietTelex.git upstream-viettelex
           git -C upstream-viettelex checkout 3921bbbc68466bfe8e1ff0cfa461f898760b2f55
 
-      - name: Run VietTelex Android core regression tests
+      - name: Run VietTelex core regression tests
         working-directory: upstream-viettelex/android
         run: |
           chmod +x gradlew
@@ -84,4 +93,4 @@ jobs:
             upstream-expressive/app/build/reports/tests/testDebugUnitTest/
             upstream-viettelex/android/telexcore/build/reports/tests/test/
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 14
