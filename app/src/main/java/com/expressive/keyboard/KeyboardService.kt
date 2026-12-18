@@ -115,8 +115,6 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -314,8 +312,6 @@ class ComposeKeyboardService : InputMethodService(),
         get() = when (kb.panel) {
             ActivePanel.TRANSLATE -> kb.translatorInput
             ActivePanel.EMOJI_SEARCH -> kb.emojiQuery
-            ActivePanel.GIF_SEARCH -> kb.gifQuery
-            ActivePanel.AI_PROMPT -> kb.aiPrompt
             ActivePanel.SCRIPT_INPUT -> ScriptHost.promptText
             else -> null
         }
@@ -327,8 +323,6 @@ class ComposeKeyboardService : InputMethodService(),
                     kb.translatorCursor = kb.translatorCursor.coerceIn(0, text.length)
                 }
                 ActivePanel.EMOJI_SEARCH -> kb.emojiQuery = v.orEmpty()
-                ActivePanel.GIF_SEARCH -> kb.gifQuery = v.orEmpty()
-                ActivePanel.AI_PROMPT -> kb.aiPrompt = v.orEmpty()
                 ActivePanel.SCRIPT_INPUT -> ScriptHost.promptChanged(v.orEmpty())
                 else -> Unit
             }
@@ -440,7 +434,6 @@ class ComposeKeyboardService : InputMethodService(),
         KeyboardPrefs.ensureInit(this)
         WordPredictorEngine.ensureInitialized(this)
         NeuralSwipeDecoder.ensureLoaded(this)
-        NeuralLM.ensureLoaded(this)
         EmojiCatalog.warmUp(this)
         EmojiRecents.load(this)
         IconStore.ensureLoaded(this)
@@ -749,7 +742,6 @@ class ComposeKeyboardService : InputMethodService(),
         undo = null
         autoSpace = false
         // «Отменить» правку ИИ относится только к этому полю и этому показу клавиатуры
-        clearAiUndo()
         if (voice.listening || kb.panel == ActivePanel.VOICE) voice.stop()
         WordPredictorEngine.flush()
         ScriptHost.emit("finish")
@@ -1554,16 +1546,6 @@ class ComposeKeyboardService : InputMethodService(),
         return if (m.groupValues[2].equals(prev, ignoreCase = true)) m.groupValues[1] else ""
     }
 
-    /** Последние ~96 символов контекста перед набираемым словом — для нейросети NeuralLM. */
-    private fun contextBeforeWord(currentWord: String): String {
-        val ic = currentInputConnection ?: return ""
-        val before = runCatching { ic.getTextBeforeCursor(96, 0)?.toString() }.getOrNull() ?: return ""
-        val stripped = if (currentWord.isNotEmpty() && before.endsWith(currentWord)) {
-            before.dropLast(currentWord.length)
-        } else before
-        return stripped.substringAfterLast('\n').trim()
-    }
-
     private fun learn(previous: String, word: String, boost: Int = 1) {
         // латиница пиньиня/ромадзи — не слова языка
         if (Cjk.isCjk(kb.language.composer)) return
@@ -2058,7 +2040,6 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun deleteBackward() {
         deletedText = null
-        clearAiUndo()
         panelInput?.let { t ->
             val u = panelUndo
             panelUndo = null
@@ -2430,7 +2411,6 @@ class ComposeKeyboardService : InputMethodService(),
     override fun commitKey(key: KeyModel, text: String) {
         deletedText = null
         redoDeletedText = null
-        clearAiUndo()
         // ошибка в обработке одного нажатия (поле ввода, словарь, мод) не должна ронять всю клавиатуру
         try {
             commitKeySafe(key, text)
@@ -2543,9 +2523,7 @@ class ComposeKeyboardService : InputMethodService(),
             KeyType.SPACE -> panelInput?.let { panelSpace(it) } ?: typeSpace()
             KeyType.ENTER -> when {
                 kb.panel == ActivePanel.EMOJI_SEARCH -> kb.panel = ActivePanel.EMOJI
-                kb.panel == ActivePanel.GIF_SEARCH -> kb.panel = ActivePanel.GIF
                 kb.panel == ActivePanel.TRANSLATE && !kb.translatorLoading && kb.translatorResult.isNotBlank() -> insertTranslation()
-                kb.panel == ActivePanel.AI_PROMPT -> aiTool("send")
                 kb.panel == ActivePanel.SCRIPT_INPUT -> scriptPromptDone(true)
                 else -> performEnter()
             }
@@ -3044,14 +3022,6 @@ class ComposeKeyboardService : InputMethodService(),
             kb.emojiQuery = ""
             kb.symbolsPage = 0
         }
-        if (next == ActivePanel.GIF_SEARCH) {
-            kb.gifQuery = ""
-            kb.symbolsPage = 0
-        }
-        if (next == ActivePanel.AI_PROMPT) {
-            kb.aiPrompt = ""
-            kb.symbolsPage = 0
-        }
         if (next == ActivePanel.TRANSLATE) {
             currentInputConnection?.let { finishComposing(it) }
         }
@@ -3141,23 +3111,19 @@ class ComposeKeyboardService : InputMethodService(),
      */
     private fun cleanVoice(committed: String) {
         val s = settings
-        // в Rambler чистим всегда, даже короткие фразы и с выключенной очисткой диктовки
         val rambler = kb.rambler
-        if ((!s.aiVoiceCleanup && !rambler) || flags.isPassword || committed.trim().split(' ').size < (if (rambler) 2 else 3)) return
-        val keys = AiKeys.of(s)
-        val llm = AiFix.hasLlm(keys)
+        if ((!s.voiceCleanup && !rambler) || flags.isPassword ||
+            committed.trim().split(' ').size < (if (rambler) 2 else 3)
+        ) return
         val langId = kb.language.id.substringBefore('-')
         serviceScope.launch {
-            // без ключа ИИ — локальная очистка (слова-паразиты, повторы), без сети
-            val clean = if (llm) AiFix.run(this@ComposeKeyboardService, committed.trim(), keys, langId, AiTask.DICTATION)
-                .getOrNull()?.first?.trim()?.takeIf { it.isNotEmpty() } ?: return@launch
-            else LocalSpeechClean.clean(committed, langId).takeIf { it.isNotEmpty() } ?: return@launch
+            val clean = LocalSpeechClean.clean(committed, langId).takeIf { it.isNotEmpty() } ?: return@launch
             val ic = currentInputConnection ?: return@launch
             val lead = committed.takeWhile { it == ' ' }
             val out = lead + clean + " "
             if (out == committed) return@launch
-            val b = runCatching { ic.getTextBeforeCursor(committed.length, 0)?.toString() }.getOrNull()
-            if (b != committed || composing.isNotEmpty()) return@launch
+            val before = runCatching { ic.getTextBeforeCursor(committed.length, 0)?.toString() }.getOrNull()
+            if (before != committed || composing.isNotEmpty()) return@launch
             ic.beginBatchEdit()
             ic.deleteSurroundingText(committed.length, 0)
             ic.commitText(out, 1)
@@ -3345,7 +3311,6 @@ class ComposeKeyboardService : InputMethodService(),
     override fun spaceHold() {
         if (kb.panel == ActivePanel.TRANSLATE) return
         when (settings.spaceLongAction) {
-            "AI_FIX" -> aiFix()
             "LANGUAGE" -> toggleLanguage()
             "VOICE" -> togglePanel(ActivePanel.VOICE)
             "EMOJI" -> togglePanel(ActivePanel.EMOJI)
@@ -3354,155 +3319,6 @@ class ComposeKeyboardService : InputMethodService(),
             "SETTINGS" -> openSettings()
             "OFF" -> Unit
             else -> switchKeyboard()
-        }
-    }
-
-    /** Что ИИ вставил последним и что было до этого: (вставленный текст перед курсором, прежний текст). */
-    private var aiBackup: Pair<String, String>? = null
-
-    /** Пользователь продолжил печатать или закрыл клавиатуру — отменять правку ИИ уже нечего. */
-    private fun clearAiUndo() {
-        if (aiBackup == null && !kb.aiCanUndo) return
-        aiBackup = null
-        kb.aiCanUndo = false
-    }
-
-    override fun aiTool(id: String) {
-        when (id) {
-            "prompt" -> {
-                togglePanel(ActivePanel.AI_PROMPT)
-                return
-            }
-            "undo" -> {
-                val (inserted, original) = aiBackup ?: return
-                val ic = currentInputConnection ?: return
-                HapticsEngine.keyPress(this, inputView, settings, false)
-                val b = runCatching { ic.getTextBeforeCursor(inserted.length, 0)?.toString() }.getOrNull()
-                if (b != inserted) {
-                    Toast.makeText(this, tr("Текст изменился — нажмите ещё раз"), Toast.LENGTH_SHORT).show()
-                } else {
-                    finishComposing(ic)
-                    ic.beginBatchEdit()
-                    ic.deleteSurroundingText(inserted.length, 0)
-                    ic.commitText(original, 1)
-                    ic.endBatchEdit()
-                    expectUnknown()
-                    schedulePredictions()
-                }
-                aiBackup = null
-                kb.aiCanUndo = false
-                return
-            }
-            "send" -> {
-                val instruction = kb.aiPrompt.trim()
-                if (instruction.isEmpty()) return
-                kb.panel = ActivePanel.AI_WRITE
-                aiRun(AiTask.CUSTOM, instruction)
-            }
-            else -> aiRun(AiTask.from(id), "")
-        }
-    }
-
-    private fun aiRun(task: AiTask, instruction: String) {
-        if (kb.aiBusy) return
-        val ic = currentInputConnection ?: return
-        if (flags.isPassword) return
-        HapticsEngine.keyPress(this, inputView, settings, false)
-        val t = runCatching {
-            if (task == AiTask.CONTINUE) {
-                finishComposing(ic)
-                val b = ic.getTextBeforeCursor(4000, 0)?.toString().orEmpty()
-                if (b.isBlank()) null else TextTarget(b, false, "", "", "")
-            } else takeTarget(ic, "selection_or_text")
-        }.getOrNull()
-        if ((t == null || t.text.isBlank()) && task != AiTask.CUSTOM) {
-            Toast.makeText(this, tr("Нет текста для исправления"), Toast.LENGTH_SHORT).show()
-            return
-        }
-        val s = settings
-        val keys = AiKeys.of(s)
-        kb.aiBusy = true
-        kb.aiTask = task.id
-        val started = SystemClock.uptimeMillis()
-        serviceScope.launch {
-            val r = try {
-                AiFix.run(this@ComposeKeyboardService, t?.text.orEmpty(), keys, kb.language.id.substringBefore('-'), task, instruction).also {
-                    if (it.isSuccess) delay(MIN_AI_ANIM_MS - (SystemClock.uptimeMillis() - started))
-                }
-            } finally {
-                kb.aiBusy = false
-                kb.aiTask = ""
-            }
-            val c = currentInputConnection ?: return@launch
-            r.onSuccess { (out0, _) ->
-                when {
-                    // дописать и написать с нуля — вставка у курсора
-                    task == AiTask.CONTINUE || t == null -> {
-                        finishComposing(c)
-                        val before = runCatching { c.getTextBeforeCursor(1, 0)?.toString() }.getOrNull().orEmpty()
-                        var out = out0
-                        if (before.isNotEmpty() && !before.last().isWhitespace() && out.firstOrNull()?.let { it.isLetterOrDigit() } == true) out = " $out"
-                        if (out.isBlank()) return@onSuccess
-                        c.commitText(out, 1)
-                        expectUnknown()
-                        aiBackup = out to ""
-                        kb.aiCanUndo = true
-                        kb.aiDone++
-                        schedulePredictions()
-                    }
-                    out0 == t.text -> Toast.makeText(this@ComposeKeyboardService, tr(if (task == AiTask.PROOFREAD) "Ошибок не найдено" else "Текст не изменился"), Toast.LENGTH_SHORT).show()
-                    !targetStillValid(c, t) -> Toast.makeText(this@ComposeKeyboardService, tr("Текст изменился — нажмите ещё раз"), Toast.LENGTH_SHORT).show()
-                    else -> {
-                        replaceTarget(c, t, out0)
-                        aiBackup = if (t.selection) out0 to t.text
-                        else if (t.afterText.isEmpty()) (out0 + t.trailing) to (t.beforeText) else null
-                        kb.aiCanUndo = aiBackup != null
-                        kb.aiDone++
-                    }
-                }
-            }.onFailure { e ->
-                Toast.makeText(this@ComposeKeyboardService, e.message ?: tr("Не удалось обработать текст"), Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    override fun aiFix() {
-        if (kb.aiBusy) return
-        val ic = currentInputConnection ?: return
-        if (flags.isPassword) return
-        HapticsEngine.keyPress(this, inputView, settings, false)
-        val t = runCatching { takeTarget(ic, "selection_or_text") }.getOrNull()
-        if (t == null || t.text.isBlank()) {
-            Toast.makeText(this, tr("Нет текста для исправления"), Toast.LENGTH_SHORT).show()
-            return
-        }
-        val s = settings
-        val keys = AiKeys.of(s)
-        kb.aiBusy = true
-        val started = SystemClock.uptimeMillis()
-        serviceScope.launch {
-            val r = try {
-                AiFix.fix(this@ComposeKeyboardService, t.text, keys, kb.language.id.substringBefore('-')).also {
-                    // быстрый ответ — дать анимации «зарядиться», чтобы она не мелькнула и не пропала
-                    if (it.isSuccess) delay(MIN_AI_ANIM_MS - (SystemClock.uptimeMillis() - started))
-                }
-            } finally {
-                kb.aiBusy = false
-            }
-            val c = currentInputConnection ?: return@launch
-            r.onSuccess { (out, _) ->
-                when {
-                    out == t.text -> Toast.makeText(this@ComposeKeyboardService, tr("Ошибок не найдено"), Toast.LENGTH_SHORT).show()
-                    // пока ждали ответ, текст поменяли — не затираем то, что пользователь успел набрать
-                    !targetStillValid(c, t) -> Toast.makeText(this@ComposeKeyboardService, tr("Текст изменился — нажмите ещё раз"), Toast.LENGTH_SHORT).show()
-                    else -> {
-                        replaceTarget(c, t, out)
-                        kb.aiDone++
-                    }
-                }
-            }.onFailure { e ->
-                Toast.makeText(this@ComposeKeyboardService, e.message ?: tr("Не удалось исправить текст"), Toast.LENGTH_SHORT).show()
-            }
         }
     }
 
@@ -3774,16 +3590,12 @@ class ComposeKeyboardService : InputMethodService(),
         val shift = if (tapLetter != null) shiftBeforeKey else kb.shift
         // слово перед свайпом: набираемое (оно сейчас станет предыдущим) или последнее вставленное
         val prev = if (panelInput == null) composing.ifEmpty { lastCommittedWord } else ""
-        val ctxBefore = if (panelInput == null && !flags.isPassword) contextBeforeWord(if (tapLetter != null) tapLetter else "") else ""
         glideJob?.cancel()
         glideJob = serviceScope.launch {
             val words = withContext(Dispatchers.Default) {
                 val lexicon = WordPredictorEngine.glideLexicon(lang)
                 val baseCtx = WordPredictorEngine.glideContext(lang, prev)
-                val neuralCtx = if (ctxBefore.isNotBlank()) NeuralLM.contextScorer(ctxBefore, lang) else null
-                val combinedCtx: (String) -> Float = if (neuralCtx != null) {
-                    { w -> baseCtx(w) + neuralCtx(w) * 0.85f }
-                } else baseCtx
+                val combinedCtx: (String) -> Float = baseCtx
                 // Сначала нативная нейросеть (Conv1D + BiGRU + Pointer Attention + CTC Beam Search),
                 // при отсутствии модели — плавный фолбэк на геометрический декодер.
                 val neural = if (NeuralSwipeDecoder.isReady()) {
@@ -3938,10 +3750,6 @@ class ComposeKeyboardService : InputMethodService(),
     }
 
     private fun performUndo(ic: InputConnection) {
-        if (aiBackup != null) {
-            aiTool("undo")
-            return
-        }
         val d = deletedText
         if (d != null) {
             deletedText = null
@@ -4197,7 +4005,6 @@ class ComposeKeyboardService : InputMethodService(),
             "emoji" -> ActivePanel.EMOJI
             "clipboard" -> ActivePanel.CLIPBOARD
             "translate", "translator" -> ActivePanel.TRANSLATE
-            "gif" -> ActivePanel.GIF
             "voice" -> ActivePanel.VOICE
             "plugins" -> ActivePanel.PLUGINS
             else -> ActivePanel.KEYBOARD
@@ -4355,37 +4162,7 @@ class ComposeKeyboardService : InputMethodService(),
         if (!reopened && kb.panel == ActivePanel.SCRIPT_INPUT) kb.panel = promptBack
     }
 
-    override fun commitGif(gif: TenorGifResult) {
-        HapticsEngine.keyPress(this, inputView, settings, false)
-        val info = currentInputEditorInfo ?: return
-        val ic = currentInputConnection ?: return
-        val supports = EditorInfoCompat.getContentMimeTypes(info).any {
-            ClipDescription.compareMimeTypes(it, "image/gif") || ClipDescription.compareMimeTypes(it, "image/*")
-        }
-        if (!supports) {
-            commitText("${gif.fullGifUrl} ")
-            Toast.makeText(this, tr("Поле не принимает GIF — вставлена ссылка"), Toast.LENGTH_SHORT).show()
-            return
-        }
-        serviceScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    val dir = File(cacheDir, "gifs").apply { mkdirs() }
-                    val file = File(dir, "gif_${gif.id}.gif")
-                    if (!file.exists() || file.length() == 0L) {
-                        URL(gif.fullGifUrl).openStream().use { input -> file.outputStream().use { input.copyTo(it) } }
-                    }
-                    val uri = FileProvider.getUriForFile(this@ComposeKeyboardService, "$packageName.fileprovider", file)
-                    val content = InputContentInfoCompat(uri, ClipDescription(gif.title, arrayOf("image/gif")), Uri.parse(gif.fullGifUrl))
-                    uri to content
-                }.getOrNull()
-            }
-            val committed = ok != null && InputConnectionCompat.commitContent(
-                ic, info, ok.second, InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null
-            )
-            if (!committed) commitText("${gif.fullGifUrl} ")
-        }
-    }
+
 }
 
 /**

@@ -118,8 +118,6 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -770,7 +768,6 @@ fun KeyboardRoot(
                         Canvas(Modifier.matchParentSize()) { drawTopEdge(edge, corner.dp.toPx()) }
                     }
                     // улучшение текста: плашка с индикатором поверх клавиатуры
-                    if (!embedded) AiGlowOverlay(state.aiBusy, state.aiDone, palette, font)
                     overlayContent?.invoke(this, backdrop.coords, rootSize)
                 }
             }
@@ -1075,7 +1072,7 @@ internal fun KeyboardScreen(
             if (showHeaderBar) {
                 HeaderBar(state, actions, settings, palette, font, spec)
             }
-            // Вспомогательные панели (Переводчик, ИИ, поиск эмодзи/GIF) никогда не анимируют высоту окна
+            // Вспомогательные панели не анимируют высоту окна IME.
             // через expandVertically — иначе WRAP_CONTENT IME-окно и приложение под ним переразмечаются каждый кадр и дёргаются.
             // Вместо этого панель сразу занимает финальную высоту и плавно появляется только через GPU graphicsLayer.
             val barAnim = settings.panelAnimations && !state.instantUi
@@ -1083,16 +1080,12 @@ internal fun KeyboardScreen(
             val activeAuxBar: ActivePanel? = when (panel) {
                 ActivePanel.TRANSLATE,
                 ActivePanel.EMOJI_SEARCH,
-                ActivePanel.GIF_SEARCH,
-                ActivePanel.AI_WRITE,
-                ActivePanel.AI_PROMPT,
                 ActivePanel.SCRIPT_INPUT -> panel
                 else -> null
             }
             if (activeAuxBar != null) {
-                val auxKey = if (activeAuxBar == ActivePanel.AI_PROMPT) ActivePanel.AI_WRITE else activeAuxBar
-                val auxProgress = remember(auxKey) { Animatable(if (barAnim) 0f else 1f) }
-                LaunchedEffect(auxKey, barAnim, barSpeed) {
+                val auxProgress = remember(activeAuxBar) { Animatable(if (barAnim) 0f else 1f) }
+                LaunchedEffect(activeAuxBar, barAnim, barSpeed) {
                     if (!barAnim) {
                         auxProgress.snapTo(1f)
                     } else {
@@ -1117,8 +1110,6 @@ internal fun KeyboardScreen(
                     when (activeAuxBar) {
                         ActivePanel.TRANSLATE -> TranslatorBar(state, actions, settings, palette, font)
                         ActivePanel.EMOJI_SEARCH -> EmojiSearchBar(state, actions, settings, palette, font)
-                        ActivePanel.GIF_SEARCH -> GifSearchBar(state, actions, palette, font)
-                        ActivePanel.AI_WRITE, ActivePanel.AI_PROMPT -> AiWriteBar(state, actions, palette, font)
                         ActivePanel.SCRIPT_INPUT -> ScriptInputBar(actions, palette, font)
                         else -> Unit
                     }
@@ -1127,7 +1118,7 @@ internal fun KeyboardScreen(
             CompositionLocalProvider(LocalGlassMerge provides merge) {
                 Box(Modifier.fillMaxWidth().height(bodyHeight)) {
                     val bodyPanel = when (panel) {
-                        ActivePanel.EMOJI, ActivePanel.GIF, ActivePanel.CLIPBOARD, ActivePanel.VOICE, ActivePanel.PLUGINS -> panel
+                        ActivePanel.EMOJI, ActivePanel.CLIPBOARD, ActivePanel.VOICE, ActivePanel.PLUGINS -> panel
                         else -> ActivePanel.KEYBOARD
                     }
                     val targetBody = if (bodyPanel == ActivePanel.KEYBOARD) {
@@ -1311,7 +1302,6 @@ private fun PanelBody(
 ) {
     val studioBounds = LocalStudioBounds.current
     val isPanel = target.panel == ActivePanel.EMOJI ||
-        target.panel == ActivePanel.GIF ||
         target.panel == ActivePanel.CLIPBOARD ||
         target.panel == ActivePanel.VOICE ||
         target.panel == ActivePanel.PLUGINS
@@ -1329,7 +1319,6 @@ private fun PanelBody(
         ) {
             when (target.panel) {
                 ActivePanel.EMOJI -> EmojiPanel(state.emojiRecents, actions, settings, palette, font)
-                ActivePanel.GIF -> GifPanel(state, actions, settings, palette, font)
                 ActivePanel.CLIPBOARD -> ClipboardPanel(state, actions, settings, palette, font)
                 ActivePanel.VOICE -> VoicePanel(state, actions, voice, palette, font, spec)
                 ActivePanel.PLUGINS -> PluginsPanel(state, actions, palette, font)

@@ -107,8 +107,6 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -141,17 +139,6 @@ import kotlin.math.sqrt
 @Composable
 internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
     val context = LocalContext.current
-    var giphyDialog by remember { mutableStateOf(false) }
-    var klipyDialog by remember { mutableStateOf(false) }
-    var keyDialog by remember { mutableStateOf<String?>(null) }
-    var modelDialog by remember { mutableStateOf<String?>(null) }
-    var testing by remember { mutableStateOf(false) }
-    val aiScope = rememberCoroutineScope()
-    // поддерживает ли телефон исправление на устройстве (Gemini Nano) — для подписи
-    var nanoStatus by remember { mutableStateOf<Int?>(-1) }
-    LaunchedEffect(part) {
-        if (part == SettingsPage.TYPING) nanoStatus = AiFix.nanoStatus(context, "en")
-    }
     if (part == SettingsPage.GESTURES) SettingsSection("Скорость") {
         ToggleItem(Icons.Rounded.Bolt, "Мгновенный ввод", "Буква появляется в момент касания, а не при отпускании пальца", settings.instantInput) {
             KeyboardPrefs.edit(context) { putBoolean("instant_input", it) }
@@ -223,7 +210,7 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
             onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("space_vertical_speed", v) } }
         )
         val spaceActions = listOf(
-            "PICKER" to "Выбор клавиатуры", "LANGUAGE" to "Смена языка", "AI_FIX" to "Улучшить текст", "VOICE" to "Голосовой ввод", "EMOJI" to "Эмодзи",
+            "PICKER" to "Выбор клавиатуры", "LANGUAGE" to "Смена языка", "VOICE" to "Голосовой ввод", "EMOJI" to "Эмодзи",
             "CLIPBOARD" to "Буфер обмена", "TOOLBAR" to "Панель функций", "SETTINGS" to "Настройки", "OFF" to "Ничего"
         )
         ChoiceItem(
@@ -261,137 +248,12 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
             KeyboardPrefs.edit(context) { putBoolean("swipe_down_hide", it) }
         }
     }
-    if (part == SettingsPage.TYPING) SettingsSection("Исправление текста ИИ") {
-        InfoCard(
-            Icons.Rounded.AutoFixHigh,
-            "Кнопка ИИ на панели инструментов открывает панель ИИ: исправить, деловой или дружелюбный тон, короче, эмоциональнее, эмодзи, " +
-                "подробнее, дописать и своё указание. Работает с выделенным текстом, а если ничего не выделено — со всем текстом в поле. " +
-                "Исправлять умеют все сервисы, остальное — только ИИ по ключу. Облачные сервисы получают обрабатываемый текст."
-        )
-        val providers = AiProvider.entries.filter { it != AiProvider.CUSTOM }.map { it.id to it.title } +
-            settings.aiCustom.map { "CUSTOM:${it.id}" to it.title }
-        val nanoText = when (nanoStatus) {
-            -1 -> "проверяю…"
-            FEATURE_AVAILABLE -> "готово"
-            FEATURE_DOWNLOADABLE, FEATURE_DOWNLOADING -> "скачается при первом исправлении"
-            else -> "этот телефон не поддерживает"
-        }
-        ChoiceItem(
-            Icons.Rounded.AutoFixHigh, "Кто исправляет",
-            when (AiProvider.from(settings.aiProvider)) {
-                AiProvider.AUTO -> tr("Сначала на телефоне, потом сервис с ключом, потом LanguageTool")
-                AiProvider.NANO -> tr("Gemini Nano на телефоне: без интернета, английский и ещё 6 языков (без русского) — {0}", tr(nanoText))
-                AiProvider.GEMINI -> tr("Google Gemini — бесплатный ключ в Google AI Studio")
-                AiProvider.CLAUDE -> tr("Claude от Anthropic — платный ключ")
-                AiProvider.OPENAI -> tr("OpenAI — платный ключ")
-                AiProvider.GROQ -> tr("Groq — быстрый, есть бесплатный ключ")
-                AiProvider.OPENROUTER -> tr("OpenRouter — одна учётка для сотен моделей, есть бесплатные")
-                AiProvider.LANGUAGETOOL -> tr("Бесплатная проверка без ключа (не ИИ)")
-                AiProvider.CUSTOM -> AiKeys.of(settings).selectedCustom?.let { tr("Свой сервис: {0}", it.base().substringAfter("://")) }
-                    ?: tr("Свой сервис удалён — выберите другой")
-            },
-            providers, settings.aiProvider
-        ) { v -> KeyboardPrefs.edit(context) { putString("ai_provider", v) } }
-        CustomAiItems(settings)
-        ActionItem(
-            Icons.Rounded.Key, "Ключ Gemini",
-            if (settings.geminiKey.isBlank()) "Бесплатно: aistudio.google.com → Get API key" else "Задан",
-            onClick = { keyDialog = "gemini_key" }
-        )
-        ActionItem(
-            Icons.Rounded.Key, "Ключ Claude API",
-            if (settings.anthropicKey.isBlank()) "console.anthropic.com" else "Задан",
-            onClick = { keyDialog = "anthropic_key" }
-        )
-        ActionItem(
-            Icons.Rounded.Key, "Ключ OpenAI",
-            if (settings.openaiKey.isBlank()) "platform.openai.com" else "Задан",
-            onClick = { keyDialog = "openai_key" }
-        )
-        ActionItem(
-            Icons.Rounded.Key, "Ключ Groq",
-            if (settings.groqKey.isBlank()) "Бесплатно: console.groq.com" else "Задан",
-            onClick = { keyDialog = "groq_key" }
-        )
-        ActionItem(
-            Icons.Rounded.Key, "Ключ OpenRouter",
-            if (settings.openrouterKey.isBlank()) "openrouter.ai/keys — есть бесплатные модели" else "Задан",
-            onClick = { keyDialog = "openrouter_key" }
-        )
-        ActionItem(
-            Icons.Rounded.Tune, "Модель Gemini", settings.geminiModel.ifBlank { tr("По умолчанию: {0}", AiFix.GEMINI_MODEL) },
-            onClick = { modelDialog = "gemini_model" }
-        )
-        ActionItem(
-            Icons.Rounded.Tune, "Модель Claude", settings.claudeModel.ifBlank { tr("По умолчанию: {0}", AiFix.CLAUDE_MODEL) },
-            onClick = { modelDialog = "anthropic_model" }
-        )
-        ActionItem(
-            Icons.Rounded.Tune, "Модель OpenAI", settings.openaiModel.ifBlank { tr("По умолчанию: {0}", AiFix.OPENAI_MODEL) },
-            onClick = { modelDialog = "openai_model" }
-        )
-        ActionItem(
-            Icons.Rounded.Tune, "Модель Groq", settings.groqModel.ifBlank { tr("По умолчанию: {0}", AiFix.GROQ_MODEL) },
-            onClick = { modelDialog = "groq_model" }
-        )
-        ActionItem(
-            Icons.Rounded.Tune, "Модель OpenRouter", settings.openrouterModel.ifBlank { tr("По умолчанию: {0}", AiFix.OPENROUTER_MODEL) },
-            onClick = { modelDialog = "openrouter_model" }
-        )
-        ActionItem(
-            Icons.Rounded.NetworkCheck, "Проверить подключение",
-            if (testing) tr("Проверяю…") else tr("Отправит тестовую фразу выбранному сервису и покажет ответ или причину ошибки"),
-            onClick = {
-                if (testing) return@ActionItem
-                testing = true
-                val keys = AiKeys.of(settings)
-                // выбранный сервис; при «Авто» и «На телефоне» — первый, у которого есть ключ
-                val p = AiFix.llmOrder(keys).firstOrNull()
-                if (p == null) {
-                    testing = false
-                    Toast.makeText(context, tr("Сначала вставьте ключ"), Toast.LENGTH_LONG).show()
-                } else aiScope.launch {
-                    val r = AiFix.test(context, keys, p)
-                    testing = false
-                    Toast.makeText(
-                        context,
-                        r.fold({ "${p.title}: $it" }, { "${tr("Ошибка: {0}", it.message ?: "")} · ${p.title}" }),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        )
+    if (part == SettingsPage.TYPING) SettingsSection("Голосовой ввод") {
         ToggleItem(
-            Icons.Rounded.AutoFixHigh, "Чистая диктовка (ИИ)",
-            "Как Rambler в Pixel: из голосового ввода убираются «э-э», повторы и оговорки, расставляются знаки. Нужен ключ ИИ",
-            settings.aiVoiceCleanup
-        ) { KeyboardPrefs.edit(context) { putBoolean("ai_voice_cleanup", it) } }
-    }
-    keyDialog?.let { k ->
-        val (title, current, hint) = when (k) {
-            "gemini_key" -> Triple("Ключ Gemini", settings.geminiKey, "Ключ с aistudio.google.com")
-            "openai_key" -> Triple("Ключ OpenAI", settings.openaiKey, "Ключ с platform.openai.com")
-            "groq_key" -> Triple("Ключ Groq", settings.groqKey, "Ключ с console.groq.com")
-            "openrouter_key" -> Triple("Ключ OpenRouter", settings.openrouterKey, "Ключ с openrouter.ai/keys")
-            else -> Triple("Ключ Claude API", settings.anthropicKey, "Ключ с console.anthropic.com")
-        }
-        TextInputDialog(title, current, hint, onDismiss = { keyDialog = null }) { v ->
-            KeyboardPrefs.edit(context) { putString(k, SecretBox.encrypt(v.trim())) }
-            keyDialog = null
-        }
-    }
-    modelDialog?.let { k ->
-        val (title, current) = when (k) {
-            "gemini_model" -> "Модель Gemini" to settings.geminiModel
-            "openai_model" -> "Модель OpenAI" to settings.openaiModel
-            "groq_model" -> "Модель Groq" to settings.groqModel
-            "openrouter_model" -> "Модель OpenRouter" to settings.openrouterModel
-            else -> "Модель Claude" to settings.claudeModel
-        }
-        TextInputDialog(title, current, "Пусто — модель по умолчанию", onDismiss = { modelDialog = null }) { v ->
-            KeyboardPrefs.edit(context) { putString(k, v.trim()) }
-            modelDialog = null
-        }
+            Icons.Rounded.Mic, "Локальная очистка диктовки",
+            "Удаляет часть повторов и слов-паразитов на устройстве. Само распознавание зависит от системного сервиса.",
+            settings.voiceCleanup
+        ) { KeyboardPrefs.edit(context) { putBoolean("voice_cleanup", it) } }
     }
     if (part == SettingsPage.TYPING) SettingsSection("Исправления") {
         ToggleItem(
@@ -520,32 +382,7 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
             }
         }
     }
-    if (part == SettingsPage.CLIPBOARD) SettingsSection("GIF") {
-        val builtIn = BuildConfig.KLIPY_API_KEY.isNotBlank() || BuildConfig.GIPHY_API_KEY.isNotBlank()
-        if (builtIn) InfoCard(Icons.Rounded.GifBox, "Поиск GIF уже работает — свой ключ не нужен. Можно указать свой, если хотите.")
-        ActionItem(
-            Icons.Rounded.GifBox, "Ключ KLIPY",
-            if (settings.klipyKey.isBlank()) "Бесплатно на partner.klipy.com — поиск любых GIF" else "Задан",
-            onClick = { klipyDialog = true }
-        )
-        ActionItem(
-            Icons.Rounded.GifBox, "Ключ GIPHY API",
-            if (settings.giphyKey.isBlank()) "Необязательно — запасной источник" else "Задан",
-            onClick = { giphyDialog = true }
-        )
-    }
-    if (klipyDialog) {
-        TextInputDialog("Ключ KLIPY", settings.klipyKey, "Ключ с partner.klipy.com", onDismiss = { klipyDialog = false }) { v ->
-            KeyboardPrefs.edit(context) { putString("klipy_key", SecretBox.encrypt(v.trim())) }
-            klipyDialog = false
-        }
-    }
-    if (giphyDialog) {
-        TextInputDialog("Ключ GIPHY API", settings.giphyKey, "Ключ с developers.giphy.com", onDismiss = { giphyDialog = false }) { v ->
-            KeyboardPrefs.edit(context) { putString("giphy_key", SecretBox.encrypt(v.trim())) }
-            giphyDialog = false
-        }
-    }
+
 }
 
 /** «Скриншоты в буфер»: переключатель и запрос доступа к фото, без которого новые скриншоты не видны. */

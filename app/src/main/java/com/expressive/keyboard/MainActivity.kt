@@ -112,8 +112,6 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -190,11 +188,11 @@ enum class SettingsPage(val title: String, val subtitle: String, val icon: Image
     LONG_PRESS("Символы при удержании", "Свои символы на любой клавише: ғ на «г», $ на «d»", Icons.Rounded.TouchApp, ExpressiveShapePreset.FLOWER_6),
     ANIMATIONS("Анимации", "Нажатие клавиш, свои анимации, скорость, подсказки и панели", Icons.Rounded.Animation, ExpressiveShapePreset.CLOVER_4),
     TOOLBAR("Панель инструментов", "Порядок и видимость кнопок", Icons.Rounded.DragIndicator, ExpressiveShapePreset.FLOWER_6),
-    LANGUAGES("Языки", "Раскладки, китайский и японский ввод, словари подсказок", Icons.Rounded.Language, ExpressiveShapePreset.COOKIE_12),
+    LANGUAGES("Языки", "Английская и вьетнамская раскладки, Telex и словари", Icons.Rounded.Language, ExpressiveShapePreset.COOKIE_12),
     MY_WORDS("Мой словарь", "Добавьте свои слова: с диакритикой, имена, термины", Icons.Rounded.MenuBook, ExpressiveShapePreset.SUNNY_8),
-    TYPING("Подсказки и исправления", "Автоисправление, тире, заглавные буквы, ИИ-исправление, инкогнито", Icons.Rounded.Spellcheck, ExpressiveShapePreset.SUNNY_8),
+    TYPING("Подсказки и исправления", "Автоисправление, тире, заглавные буквы и инкогнито", Icons.Rounded.Spellcheck, ExpressiveShapePreset.SUNNY_8),
     GESTURES("Жесты и скорость", "Свайп-набор, свайпы по пробелу и ⌫, удержание, парные скобки", Icons.Rounded.Gesture, ExpressiveShapePreset.CLOVER_4),
-    CLIPBOARD("Буфер обмена и GIF", "История, сколько хранить, скриншоты в буфере, GIF", Icons.Rounded.ContentPaste, ExpressiveShapePreset.FLOWER_6),
+    CLIPBOARD("Буфер обмена", "История, срок хранения, закрепление и скриншоты", Icons.Rounded.ContentPaste, ExpressiveShapePreset.FLOWER_6),
     FEEDBACK("Вибрация и звук", "Сила, длительность и характер отклика", Icons.Rounded.Vibration, ExpressiveShapePreset.COOKIE_12),
     POWER("Энергосбережение", "Когда включается и что при этом выключается", Icons.Rounded.BatterySaver, ExpressiveShapePreset.CLOVER_4),
     PLUGINS("Плагины и моды", "Скрипты, свои панели и кнопки, рисование поверх клавиатуры, темы", Icons.Rounded.Extension, ExpressiveShapePreset.FLOWER_6),
@@ -1192,7 +1190,7 @@ internal fun AboutContent(
             Icons.Rounded.Brush to "Свои иконки для любых кнопок и вкладок эмодзи",
             Icons.Rounded.Swipe to "Курсор свайпом по пробелу, удаление слов свайпом по ⌫",
             Icons.Rounded.SwapHoriz to "Режим одной руки",
-            Icons.Rounded.Translate to "Переводчик, GIF, буфер обмена, голосовой ввод",
+            Icons.Rounded.Translate to "Переводчик, буфер обмена, голосовой ввод",
             Icons.Rounded.Spellcheck to "Подсказки и автоисправление, которые учатся вашим словам"
         ).forEach { (icon, text) ->
             GroupItem {

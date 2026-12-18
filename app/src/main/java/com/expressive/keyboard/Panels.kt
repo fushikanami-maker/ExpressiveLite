@@ -114,8 +114,6 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -257,25 +255,12 @@ internal fun TranslatorBar(state: KeyboardState, actions: KeyboardActions, setti
         }
         state.translatorResult = ""
         state.translatorLoading = true
-        // региональный английский переводит ИИ по ключу пользователя: запросов меньше — ждём, пока допечатают
-        val region = EnglishVariants.regionName(target)
-        val keys = AiKeys.of(settings)
-        val viaAi = region != null && AiFix.hasLlm(keys)
-        delay(if (viaAi) 900L else 350L)
+    delay(350L)
         if (state.translatorInput != input) return@LaunchedEffect
         // нет сети в первый раз — ещё одна попытка, прежде чем сдаться
         // языки раскладок — подсказка, на каком языке набран текст (текущая — первой)
         val hints = (listOf(state.language.id) + Languages.enabled(settings).map { it.id }).map { it.substringBefore('-') }.distinct()
-        var r: Result<String> = Result.failure(IllegalStateException())
-        if (viaAi) {
-            val ai = AiFix.run(
-                context, input, keys, "en", AiTask.CUSTOM,
-                "Translate the text into $region: use that region's spelling, vocabulary and idioms. " +
-                    "Keep the meaning, tone and formatting. Output only the translation, nothing else."
-            )
-            r = ai.map { it.first.trim() }.let { if (it.getOrNull().isNullOrBlank()) Result.failure(IllegalStateException()) else it }
-        }
-        if (r.isFailure) r = Translator.translate(input, "auto", target, hints)
+        var r: Result<String> = Translator.translate(input, "auto", target, hints)
         if (r.isFailure) {
             delay(800L)
             if (state.translatorInput != input) return@LaunchedEffect
@@ -651,157 +636,6 @@ internal fun EmojiSearchBar(state: KeyboardState, actions: KeyboardActions, sett
                     Modifier.size(cellSize).clip(RoundedCornerShape(14.dp)).clickable { actions.commitEmoji(item.emoji) },
                     contentAlignment = Alignment.Center
                 ) { EmojiGlyph(item.emoji, glyphSize, style, emojiFont) }
-            }
-        }
-    }
-}
-
-/** Строка поиска GIF над клавиатурой: печатаете запрос, Enter или 🔍 — результаты в панели GIF. */
-@Composable
-internal fun GifSearchBar(state: KeyboardState, actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
-    val query = state.gifQuery
-    Row(
-        Modifier.fillMaxWidth().height(48.dp).panelSurface(palette).padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Icon(Icons.Rounded.Search, null, tint = palette.muted, modifier = Modifier.padding(start = 6.dp).size(20.dp))
-        Text(
-            query.ifEmpty { tr("Найти GIF: привет, котик, ура…") }, Modifier.weight(1f),
-            color = if (query.isEmpty()) palette.muted else palette.onLetter, fontFamily = font, fontSize = 15.sp,
-            maxLines = 1, overflow = TextOverflow.Ellipsis
-        )
-        Box(
-            Modifier.height(36.dp).clip(CircleShape).background(palette.accent)
-                .clickable { actions.togglePanel(ActivePanel.GIF) }.padding(horizontal = 14.dp),
-            contentAlignment = Alignment.Center
-        ) { Text(tr("Найти"), color = palette.onAccent, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
-    }
-}
-
-@Composable
-internal fun GifPanel(state: KeyboardState, actions: KeyboardActions, settings: KeyboardSettings, palette: KeyPalette, font: FontFamily) {
-    val context = LocalContext.current
-    val loader = remember { GifImageLoader.get(context) }
-    // запрос из строки поиска важнее категории; пустой запрос — выбранная категория
-    val search = state.gifQuery.trim()
-    var cat by remember { mutableIntStateOf(0) }
-    val online = GifCatalog.online(settings.klipyKey, settings.giphyKey)
-    val gifs = remember { mutableStateListOf<TenorGifResult>() }
-    var next by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val (title, catQuery) = GifCatalog.categories[cat]
-    val query = search.ifEmpty { catQuery }
-    val grid = rememberLazyGridState()
-    val scope = rememberCoroutineScope()
-
-    suspend fun load(reset: Boolean) {
-        if (loading) return
-        loading = true
-        val page = GifCatalog.fetch(title, query, if (reset) null else next, settings.klipyKey, settings.giphyKey)
-        if (reset) gifs.clear()
-        gifs.addAll(page.items.filter { n -> gifs.none { it.id == n.id } })
-        next = page.next
-        error = page.error
-        loading = false
-    }
-    LaunchedEffect(query, settings.klipyKey, settings.giphyKey) {
-        next = null
-        loading = false
-        load(true)
-        grid.scrollToItem(0)
-    }
-    // докручено почти до конца — следующая страница
-    val nearEnd by remember { derivedStateOf { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= gifs.size - 8 } == true } }
-    LaunchedEffect(nearEnd, next) {
-        if (nearEnd && next != null && !loading) load(false)
-    }
-
-    Column(
-        modifier = Modifier.fillMaxSize().panelSurface(palette).padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // поиск: открывает строку над клавиатурой
-            Box(
-                Modifier.clip(CircleShape).background(if (search.isNotEmpty()) palette.accent else palette.func)
-                    .clickable { actions.togglePanel(ActivePanel.GIF_SEARCH) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Rounded.Search, tr("Поиск"), tint = if (search.isNotEmpty()) palette.onAccent else palette.onFunc, modifier = Modifier.size(16.dp))
-                    if (search.isNotEmpty()) {
-                        Text(search.take(18), color = palette.onAccent, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
-                    }
-                }
-            }
-            GifCatalog.categories.forEachIndexed { i, (label, _) ->
-                val sel = i == cat && search.isEmpty()
-                Box(
-                    Modifier.clip(CircleShape).background(if (sel) palette.accent else palette.func)
-                        .clickable {
-                            cat = i
-                            // категория сбрасывает поиск
-                            if (state.gifQuery.isNotEmpty()) state.gifQuery = ""
-                        }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Text(tr(label), color = if (sel) palette.onAccent else palette.onFunc, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-            }
-        }
-        if (!online) {
-            Text(
-                tr("Сейчас — встроенная подборка. Чтобы искать любые GIF, добавьте бесплатный ключ KLIPY в настройках → «Буфер обмена и GIF»."),
-                color = palette.muted, fontFamily = font, fontSize = 12.sp, lineHeight = 15.sp,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 110.dp),
-                state = grid,
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                gridItems(gifs, key = { it.id }) { gif ->
-                    Box(
-                        Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(14.dp)).background(palette.func)
-                            .clickable { actions.commitGif(gif) }
-                    ) {
-                        AsyncImage(
-                            model = gif.previewUrl,
-                            imageLoader = loader,
-                            contentDescription = gif.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-                if (loading) item(span = { GridItemSpan(maxLineSpan) }) {
-                    Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
-                        LoadingIndicator(Modifier.size(30.dp), color = palette.accent)
-                    }
-                }
-            }
-            if (!loading && gifs.isEmpty()) {
-                Column(Modifier.align(Alignment.Center).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        if (error != null) tr("Не удалось загрузить GIF: {0}", error.orEmpty()) else tr("Ничего не найдено"),
-                        color = palette.muted, fontFamily = font, fontSize = 14.sp, textAlign = TextAlign.Center
-                    )
-                    if (error != null) {
-                        Spacer(Modifier.height(8.dp))
-                        PillButton(tr("Повторить"), palette.func, palette.onFunc, font) { scope.launch { load(true) } }
-                    }
-                }
             }
         }
     }
@@ -1418,68 +1252,3 @@ internal fun ScriptInputBar(actions: KeyboardActions, palette: KeyPalette, font:
     }
 }
 
-/**
- * Панель ИИ над клавиатурой (как инструменты письма Gboard в PixelBoard): исправить, тон, короче, эмодзи, дописать
- * и своё указание. Работает с выделением или со всем текстом поля; последнюю правку можно отменить.
- */
-@Composable
-internal fun AiWriteBar(state: KeyboardState, actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
-    if (state.panel == ActivePanel.AI_PROMPT) {
-        val prompt = state.aiPrompt
-        Row(
-            Modifier.fillMaxWidth().panelSurface(palette).padding(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(palette.func).clickable { actions.togglePanel(ActivePanel.AI_WRITE) },
-                contentAlignment = Alignment.Center
-            ) { Text("←", color = palette.onFunc, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
-            Text(
-                if (prompt.isEmpty()) tr("Что сделать? Например: «ответь вежливо», «переведи на английский»") else prompt,
-                color = if (prompt.isEmpty()) palette.muted else palette.onLetter,
-                fontFamily = font, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            val ready = prompt.isNotBlank()
-            val bg by animateColorAsState(if (ready) palette.accent else palette.func, label = "aiSend")
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(bg).clickable(enabled = ready) { actions.aiTool("send") },
-                contentAlignment = Alignment.Center
-            ) { Text("↑", color = if (ready) palette.onAccent else palette.muted, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
-        }
-        return
-    }
-    Row(
-        Modifier.fillMaxWidth().panelSurface(palette).horizontalScroll(rememberScrollState()).padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AnimatedVisibility(state.aiCanUndo, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
-            AiChip("↶", tr("Отменить"), false, true, palette, font) { actions.aiTool("undo") }
-        }
-        for (task in AiTask.TOOLS) {
-            AiChip(task.icon, tr(task.title), state.aiTask == task.id, task == AiTask.PROOFREAD, palette, font) { actions.aiTool(task.id) }
-        }
-        AiChip(AiTask.CUSTOM.icon, tr(AiTask.CUSTOM.title), false, false, palette, font) { actions.aiTool("prompt") }
-    }
-}
-
-@Composable
-private fun AiChip(icon: String, title: String, busy: Boolean, accent: Boolean, palette: KeyPalette, font: FontFamily, onClick: () -> Unit) {
-    // кнопка, над которой думает ИИ, мягко «дышит»
-    val pulse = if (busy) {
-        rememberInfiniteTransition(label = "aiChip").animateFloat(0.55f, 1f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "aiChipA").value
-    } else 1f
-    val bg = if (accent || busy) palette.accent else palette.func
-    val fg = if (accent || busy) palette.onAccent else palette.onFunc
-    Row(
-        Modifier.clip(CircleShape).background(bg.copy(alpha = bg.alpha * pulse)).clickable(enabled = !busy, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Text(icon, fontSize = 14.sp, color = fg)
-        Text(if (busy) tr("ИИ думает…") else title, color = fg, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, maxLines = 1)
-    }
-}

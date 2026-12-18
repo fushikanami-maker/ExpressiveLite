@@ -112,8 +112,6 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -178,24 +176,12 @@ class KeyboardState {
     var emojiQuery by mutableStateOf("")
     /** Подсказки автозаполнения (пароли, логины из Google Паролей и т. п.) — готовые View от системы. */
     var inlineSuggestions by mutableStateOf<List<View>>(emptyList())
-    /** Идёт исправление текста — кнопка на панели крутится, по клавиатуре бежит сияние. */
-    var aiBusy by mutableStateOf(false)
-    /** Текст только что исправлен — короткая вспышка. Число растёт с каждым исправлением. */
-    var aiDone by mutableIntStateOf(0)
-    /** Своё указание для ИИ, которое печатается на клавиатуре (панель AI_PROMPT). */
-    var aiPrompt by mutableStateOf("")
-    /** Что ИИ делает сейчас (id задачи) — эта кнопка панели крутится. */
-    var aiTask by mutableStateOf("")
-    /** Последнюю правку ИИ можно отменить кнопкой на панели. */
-    var aiCanUndo by mutableStateOf(false)
     /** Поле пустое: вместо подсказок — панель функций. */
     var fieldEmpty by mutableStateOf(false)
     /** На пустом поле панель функций убрали кнопкой меню — вместо неё подсказки первого слова. */
     var toolsDismissed by mutableStateOf(false)
     /** Режим выделения на панели редактирования: стрелки расширяют выделение, как с зажатым Shift. */
     var selectMode by mutableStateOf(false)
-    /** Запрос поиска GIF: набирается в строке над клавиатурой, по Enter — результаты в панели GIF. */
-    var gifQuery by mutableStateOf("")
     var pluginTab by mutableStateOf("")
     var pluginStatus by mutableStateOf("")
     /** Печать свайпом разрешена в этом поле (не пароль, не почта/адрес). */
@@ -230,7 +216,6 @@ interface KeyboardActions {
     fun commitText(text: String)
     fun commitEmoji(emoji: String)
     fun deleteBackward()
-    fun commitGif(gif: TenorGifResult)
     fun headerMenu()
     fun togglePanel(panel: ActivePanel)
     fun toggleVoice()
@@ -269,10 +254,6 @@ interface KeyboardActions {
     fun switchLanguage() {}
     /** Кнопка панели редактирования: home, end, up, down, left, right, select, select_all, copy, paste. */
     fun editKey(id: String) {}
-    /** Исправить выделенный текст (или весь текст поля): Claude по ключу или бесплатная проверка. */
-    fun aiFix() {}
-    /** Кнопка панели ИИ: id задачи (AiTask), "prompt" — набрать своё указание, "send" — выполнить его, "undo". */
-    fun aiTool(id: String) {}
     /** Удержание пробела — действие из настроек. */
     fun spaceHold() {}
     /** Свайп влево по ⌫: выделить столько слов перед курсором (0 — снять выделение). */
@@ -319,7 +300,6 @@ internal class SafeActions(private val a: KeyboardActions, private val onError: 
     override fun commitText(text: String) = guard { a.commitText(text) }
     override fun commitEmoji(emoji: String) = guard { a.commitEmoji(emoji) }
     override fun deleteBackward() = guard { a.deleteBackward() }
-    override fun commitGif(gif: TenorGifResult) = guard { a.commitGif(gif) }
     override fun headerMenu() = guard { a.headerMenu() }
     override fun togglePanel(panel: ActivePanel) = guard { a.togglePanel(panel) }
     override fun toggleVoice() = guard { a.toggleVoice() }
@@ -348,8 +328,6 @@ internal class SafeActions(private val a: KeyboardActions, private val onError: 
     override fun globeHold() = guard { a.globeHold() }
     override fun switchLanguage() = guard { a.switchLanguage() }
     override fun editKey(id: String) = guard { a.editKey(id) }
-    override fun aiFix() = guard { a.aiFix() }
-    override fun aiTool(id: String) = guard { a.aiTool(id) }
     override fun spaceHold() = guard { a.spaceHold() }
     override fun backspaceSelect(words: Int) = guard { a.backspaceSelect(words) }
     override fun backspaceSelectDone(delete: Boolean) = guard { a.backspaceSelectDone(delete) }
@@ -554,7 +532,7 @@ class VoiceInput(
         }
         partial = ""
         listening = true
-        status = if (continuous) tr("Rambler: говорите свободно, ИИ уберёт лишнее") else tr("Слушаю ({0})…", language.label)
+        status = if (continuous) tr("Rambler: говорите свободно, повторы обработаются локально") else tr("Слушаю ({0})…", language.label)
         runCatching { r.startListening(intent) }.onFailure {
             listening = false
             destroyRecognizer()
@@ -592,5 +570,3 @@ class VoiceInput(
 
 /** Сколько живёт предложение вставить только что скопированное (или только что сделанный скриншот). */
 internal const val CLIP_OFFER_MS = 5 * 60_000L
-/** Сколько минимум показывается анимация улучшения текста. */
-internal const val MIN_AI_ANIM_MS = 700L

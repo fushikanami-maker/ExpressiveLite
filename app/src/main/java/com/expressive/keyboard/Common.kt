@@ -107,8 +107,6 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -149,7 +147,6 @@ import kotlin.math.sqrt
 internal fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
 internal const val ENTER_NEWLINE = -100
-// ключи GIF-сервисов задаются при сборке (local.properties) — см. GifCatalog
 
 /** Ошибка фоновой задачи (словарь, загрузка, мод) пишется в журнал и не роняет клавиатуру. */
 internal val BackgroundErrors = kotlinx.coroutines.CoroutineExceptionHandler { _, e ->

@@ -29,15 +29,12 @@ android {
             useSupportLibrary = true
         }
         // в APK остаются только нужные языки ресурсов библиотек
-        resourceConfigurations += listOf("ru", "en")
+        resourceConfigurations += listOf("en", "vi")
 
-        // ключи GIF-сервисов — из local.properties (он не попадает в git): KLIPY_API_KEY=… и/или GIPHY_API_KEY=…
         val local = Properties().apply {
             val f = rootProject.file("local.properties")
             if (f.exists()) f.inputStream().use { load(it) }
         }
-        buildConfigField("String", "KLIPY_API_KEY", "\"${local.getProperty("KLIPY_API_KEY", "").trim()}\"")
-        buildConfigField("String", "GIPHY_API_KEY", "\"${local.getProperty("GIPHY_API_KEY", "").trim()}\"")
     }
 
     // своя подпись релиза — если в local.properties (он не попадает в git) указан keystore:
@@ -99,7 +96,7 @@ android {
     }
 
     androidResources {
-        noCompress += listOf("onnx", "bin")
+        noCompress += "bin"
     }
 
     testOptions {
@@ -265,13 +262,7 @@ dependencies {
     // пароли и логины из Google Паролей (и других служб автозаполнения) в строке подсказок, как в Gboard
     implementation("androidx.autofill:autofill:1.1.0")
 
-    // исправление текста Gemini Nano прямо на телефоне (через AICore, без ключа и интернета)
-    implementation("com.google.mlkit:genai-proofreading:1.0.0-beta1")
-    // исправление текста с помощью Claude (ключ API пользователя)
-    implementation("com.anthropic:anthropic-java:2.34.0")
-
     implementation("io.coil-kt:coil-compose:2.6.0")
-    implementation("io.coil-kt:coil-gif:2.6.0")
 
     // JavaScript для модов (плагинов со скриптами): чистая Java, работает в режиме интерпретатора
     implementation("org.mozilla:rhino:1.7.15")
@@ -279,8 +270,6 @@ dependencies {
     // ставит baseline-профили Compose при установке: быстрее первый показ клавиатуры и прокрутка
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
 
-    // Локальный нейросетевой движок ONNX Runtime для T9 (ruBERT-tiny2 INT8: русский + английский)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     testImplementation("junit:junit:4.13.2")
 }

@@ -107,8 +107,6 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -249,7 +247,7 @@ data class KeyboardSettings(
     val emojiSuggestions: Boolean = true,
     val inlineCalculator: Boolean = true,
     val showMicButton: Boolean = true,
-    /** Что делает правая кнопка верхней панели: VOICE (микрофон), EMOJI, CLIPBOARD, TRANSLATE, GIF, UNDO, HIDE. */
+    /** Что делает правая кнопка верхней панели: VOICE, EMOJI, CLIPBOARD, TRANSLATE, UNDO, HIDE. */
     val micAction: String = "VOICE",
     /** Окно удержания: SHAPE — волнистые фигуры, CIRCLE, BOX — скруглённые квадраты, PANEL — одна панель со всеми символами. */
     val popupStyle: String = "SHAPE",
@@ -322,32 +320,13 @@ data class KeyboardSettings(
     /** Пользователь закрыл подсказку про доступ к фото в буфере — больше не показываем. */
     val clipScreenshotsBannerDismissed: Boolean = false,
     val soundVolume: Float = 0.6f,
-    val giphyKey: String = "",
-    /** Свой ключ KLIPY (бесплатный, замена Tenor). */
-    val klipyKey: String = "",
-    /** Кто исправляет текст кнопкой ✨: AUTO | NANO | GEMINI | CLAUDE | OPENAI | GROQ | OPENROUTER | LANGUAGETOOL. */
-    val aiProvider: String = "AUTO",
-    /** Ключи ИИ-сервисов (секреты: не попадают в экспорт настроек). */
-    val anthropicKey: String = "",
-    val geminiKey: String = "",
-    val openaiKey: String = "",
-    val groqKey: String = "",
-    val openrouterKey: String = "",
-    /** Свои модели ИИ (пусто — по умолчанию). */
-    val geminiModel: String = "",
-    val claudeModel: String = "",
-    val openaiModel: String = "",
-    val groqModel: String = "",
-    val openrouterModel: String = "",
-    /** Свои ИИ-сервисы (хранятся зашифрованными вместе с ключами, в экспорт не попадают). */
-    val aiCustom: List<CustomAi> = emptyList(),
     // --- скорость и жесты ---
     val instantInput: Boolean = true,             // буква появляется в момент касания, а не при отпускании
     val glideTyping: Boolean = true,              // печать, не отрывая пальца
     val glideTrail: Boolean = true,
     val swipeUpHint: Boolean = true,              // свайп вверх по клавише вводит символ-подсказку
     val spaceLongPress: Boolean = true,           // удержание пробела включено
-    /** Удержание пробела: PICKER | AI_FIX | VOICE | EMOJI | CLIPBOARD | TOOLBAR | SETTINGS | OFF */
+    /** Удержание пробела: PICKER | LANGUAGE | VOICE | EMOJI | CLIPBOARD | TOOLBAR | SETTINGS | OFF */
     val spaceLongAction: String = "PICKER",
     /** Свой звук нажатия: версия файла (0 — системный звук). */
     val customSoundVersion: Long = 0L,
@@ -378,8 +357,8 @@ data class KeyboardSettings(
     val correctEverywhere: Boolean = true,
     /** Динамические зоны клавиш, как на iPhone: у границы клавиш срабатывает буква, вероятнее подходящая к слову. */
     val dynamicZones: Boolean = true,
-    /** Голосовой ввод чистится ИИ (без «э-э», повторов и оговорок), если задан ключ ИИ. */
-    val aiVoiceCleanup: Boolean = true,
+    /** Диктовка локально очищается от повторов и слов-паразитов, без сети и ИИ. */
+    val voiceCleanup: Boolean = true,
     /** Кнопка панели функций в строке подсказок. Без неё и без подсказок панель функций видна всегда. */
     val toolsButton: Boolean = true,
     /** Панель функций закреплена отдельной строкой над подсказками (удержание кнопки панели функций). */
@@ -476,13 +455,7 @@ data class KeyboardSettings(
         )
     }
 
-    /** Ключи API не попадают ни в логи, ни в отчёты об ошибках. */
-    override fun toString(): String {
-        fun mask(k: String) = if (k.isEmpty()) "" else "•••" + k.takeLast(3)
-        return "KeyboardSettings(theme=$themeMode, skin=$skinPlugin, languages=$languages, ai=$aiProvider, " +
-            "anthropicKey=${mask(anthropicKey)}, geminiKey=${mask(geminiKey)}, openaiKey=${mask(openaiKey)}, groqKey=${mask(groqKey)}, openrouterKey=${mask(openrouterKey)}, " +
-            "giphyKey=${mask(giphyKey)}, klipyKey=${mask(klipyKey)})"
-    }
+    override fun toString(): String = "KeyboardSettings(theme=$themeMode, skin=$skinPlugin, languages=$languages)"
 
     fun accentSpec(): WavySpec {
         val p = ExpressiveShapePreset.fromId(shapePreset)
@@ -696,20 +669,6 @@ object KeyboardPrefs {
             clipScreenshots = p.getBoolean("clip_screenshots", true),
             clipScreenshotsBannerDismissed = p.getBoolean("clip_screenshots_banner_dismissed", false),
             soundVolume = p.getFloat("sound_volume", 0.6f).coerceIn(0.05f, 1f),
-            giphyKey = SecretBox.decrypt(p.getString("giphy_key", "") ?: ""),
-            klipyKey = SecretBox.decrypt(p.getString("klipy_key", "") ?: ""),
-            anthropicKey = SecretBox.decrypt(p.getString("anthropic_key", "") ?: ""),
-            aiProvider = p.getString("ai_provider", "AUTO") ?: "AUTO",
-            geminiKey = SecretBox.decrypt(p.getString("gemini_key", "") ?: ""),
-            openaiKey = SecretBox.decrypt(p.getString("openai_key", "") ?: ""),
-            groqKey = SecretBox.decrypt(p.getString("groq_key", "") ?: ""),
-            openrouterKey = SecretBox.decrypt(p.getString("openrouter_key", "") ?: ""),
-            geminiModel = (p.getString("gemini_model", "") ?: "").trim(),
-            claudeModel = (p.getString("anthropic_model", "") ?: "").trim(),
-            openaiModel = (p.getString("openai_model", "") ?: "").trim(),
-            groqModel = (p.getString("groq_model", "") ?: "").trim(),
-            openrouterModel = (p.getString("openrouter_model", "") ?: "").trim(),
-            aiCustom = CustomAi.parse(SecretBox.decrypt(p.getString("ai_custom", "") ?: "").ifEmpty { "[]" }),
             instantInput = p.getBoolean("instant_input", true),
             glideTyping = p.getBoolean("glide_typing", true),
             glideTrail = p.getBoolean("glide_trail", true),
@@ -737,7 +696,7 @@ object KeyboardPrefs {
             dashMerge = p.getBoolean("dash_merge", true),
             correctEverywhere = p.getBoolean("correct_everywhere", true),
             dynamicZones = p.getBoolean("dynamic_zones", true),
-            aiVoiceCleanup = p.getBoolean("ai_voice_cleanup", true),
+            voiceCleanup = p.getBoolean("voice_cleanup", p.getBoolean("ai_voice_cleanup", true)),
             toolsButton = p.getBoolean("tools_button", true),
             pinnedTools = p.getBoolean("pinned_tools", false),
             holdMode = p.getString("hold_mode", "VARIANTS") ?: "VARIANTS",
@@ -792,11 +751,11 @@ object KeyboardPrefs {
             "show_hints", "show_header", "round_top_without_header", "number_pad", "floating_keyboard", "liquid_glass", "glass_merge", "myanmar_visual", "sinhala_visual", "show_suggestions", "emoji_suggestions", "inline_calculator", "enter_hold_send", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations", "open_animation",
             "backspace_swipe", "fast_backspace_repeat", "swipe_down_hide", "clipboard_history", "clipboard_space_after_paste", "clipboard_pinned_top", "clipboard_hide_on_type", "clipboard_quick_paste", "classic_settings_ui", "show_keyboard_preview", "instant_input", "glide_typing", "glide_trail", "swipe_up_hint",
             "space_long_press", "auto_pair", "incognito", "dict_auto_download", "punctuation_keys", "smart_punctuation", "static_photo_blur", "dynamic_shadows",
-            "system_spellcheck", "edit_bar", "auto_space_punct", "eco_mode", "eco_press", "eco_panels", "eco_blur", "eco_trail", "eco_preview", "eco_haptics", "eco_sound", "eco_suggestions", "dash_merge", "clip_screenshots", "correct_everywhere", "dynamic_zones", "ai_voice_cleanup", "tools_button", "pinned_tools", "landscape_split", "font_style_user", "corner_radius_user"
+            "system_spellcheck", "edit_bar", "auto_space_punct", "eco_mode", "eco_press", "eco_panels", "eco_blur", "eco_trail", "eco_preview", "eco_haptics", "eco_sound", "eco_suggestions", "dash_merge", "clip_screenshots", "correct_everywhere", "dynamic_zones", "voice_cleanup", "tools_button", "pinned_tools", "landscape_split", "font_style_user", "corner_radius_user"
         ).forEach { put(it, 'b') }
         listOf(
             "theme_mode", "accent_shape_preset", "haptic_mode", "font_style", "color_source", "one_handed", "space_swipe", "space_swipe_vertical", "clipboard_offer_position", "clipboard_compact_offer", "photo_fit",
-            "eco_when", "globe_long_press", "tools_long_press", "window_blur", "hold_mode", "ai_provider", "space_long_action", "languages", "auto_correct_strength", "translate_target", "gemini_model", "anthropic_model", "openai_model", "groq_model", "openrouter_model", "toolbar_order", "toolbar_hidden", "user_layouts",
+            "eco_when", "globe_long_press", "tools_long_press", "window_blur", "hold_mode", "space_long_action", "languages", "auto_correct_strength", "translate_target", "toolbar_order", "toolbar_hidden", "user_layouts",
             "space_left_key", "space_right_key", "mic_action", "popup_style", "key_variants", "sound_style", "key_sounds", "emoji_style", "clipboard_keep", "app_language", "design_style", "shape_amount", "skin_options", "anim_press", "anim_popup", "anim_panel", "anim_open", "custom_anims", "lang_layouts"
         ).forEach { put(it, 's') }
     }

@@ -107,8 +107,6 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -193,7 +191,7 @@ internal fun BackupPage() {
                 Text(
                     tr(when (what) {
                         "dict" -> "Все выученные слова будут удалены."
-                        "all" -> "Клавиатура забудет ваши слова, историю буфера обмена, недавние эмодзи и ключи ИИ-сервисов и GIF. Настройки и темы останутся."
+                        "all" -> "Клавиатура забудет ваши слова, историю буфера обмена и недавние эмодзи. Настройки и темы останутся."
                         else -> "Размеры, цвета, тема, шрифт, фон и вибрация вернутся к значениям по умолчанию."
                     })
                 )

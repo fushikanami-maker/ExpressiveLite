@@ -114,8 +114,6 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -342,7 +340,7 @@ internal fun HeaderBar(
                     }
                 }
                 "TRANSLATE" -> { { actions.togglePanel(ActivePanel.TRANSLATE) } }
-                "GIF" -> { { actions.togglePanel(ActivePanel.GIF) } }
+                "GIF" -> { { actions.togglePanel(ActivePanel.EMOJI) } }
                 "UNDO" -> { { actions.editKey("undo") } }
                 "HIDE" -> { { actions.hideKeyboard() } }
                 "LANG" -> { { actions.switchLanguage() } }
@@ -360,7 +358,7 @@ internal fun HeaderBar(
                 "EMOJI" -> Icons.Rounded.EmojiEmotions
                 "CLIPBOARD" -> Icons.Rounded.ContentPaste
                 "TRANSLATE" -> Icons.Rounded.Translate
-                "GIF" -> Icons.Rounded.Gif
+                "GIF" -> Icons.Rounded.EmojiEmotions
                 "UNDO" -> Icons.AutoMirrored.Rounded.Undo
                 "HIDE" -> Icons.Rounded.KeyboardHide
                 "LANG" -> Icons.Rounded.Language
@@ -373,7 +371,7 @@ internal fun HeaderBar(
                     "EMOJI" -> "emoji"
                     "CLIPBOARD" -> "clipboard"
                     "TRANSLATE" -> "translate"
-                    "GIF" -> "gif"
+                    "GIF" -> "emoji"
                     "UNDO" -> "undo"
                     "HIDE" -> "hide"
                     else -> "mic"
@@ -771,8 +769,6 @@ object Toolbar {
         }
         for (b in ScriptHost.buttons) if (b.toolbar) add(ToolDef("btn:${b.pluginId}:${b.id}", tr(b.title), null, null, b.icon))
         add(ToolDef("translate", tr("Переводчик"), "translate", Icons.Rounded.Translate, null))
-        add(ToolDef("ai_fix", tr("Исправить текст"), "ai_fix", Icons.Rounded.AutoFixHigh, null))
-        add(ToolDef("gif", "GIF", "gif", Icons.Rounded.GifBox, null))
         add(ToolDef("clipboard", tr("Буфер обмена"), "clipboard", Icons.Rounded.ContentPaste, null))
         add(ToolDef("undo", tr("Отменить"), "undo", Icons.AutoMirrored.Rounded.Undo, null))
         add(ToolDef("redo", tr("Повторить действие"), "redo", Icons.AutoMirrored.Rounded.Redo, null))
@@ -850,8 +846,6 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
         when {
             id == "plugins" -> actions.togglePanel(ActivePanel.PLUGINS)
             id == "translate" -> actions.togglePanel(ActivePanel.TRANSLATE)
-            id == "ai_fix" -> actions.togglePanel(ActivePanel.AI_WRITE)
-            id == "gif" -> actions.togglePanel(ActivePanel.GIF)
             id == "clipboard" -> {
                 if (settings.clipboardQuickPaste && state.panel != ActivePanel.CLIPBOARD) actions.quickPasteClipboard()
                 else actions.togglePanel(ActivePanel.CLIPBOARD)
@@ -965,8 +959,6 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                 val selected = when (id) {
                     "plugins" -> state.panel == ActivePanel.PLUGINS
                     "translate" -> state.panel == ActivePanel.TRANSLATE
-                    "ai_fix" -> state.aiBusy || state.panel == ActivePanel.AI_WRITE || state.panel == ActivePanel.AI_PROMPT
-                    "gif" -> state.panel == ActivePanel.GIF || state.panel == ActivePanel.GIF_SEARCH
                     "clipboard" -> state.panel == ActivePanel.CLIPBOARD
                     "emoji" -> state.panel == ActivePanel.EMOJI || state.panel == ActivePanel.EMOJI_SEARCH
                     "one_handed" -> settings.oneHanded != "OFF"
