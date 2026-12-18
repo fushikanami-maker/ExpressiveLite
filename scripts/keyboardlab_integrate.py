@@ -18,6 +18,25 @@ def replace_once(path: Path, old: str, new: str, label: str) -> None:
     path.write_text(content.replace(old, new, 1), encoding="utf-8")
 
 
+def remove_between_once(path: Path, start: str, end: str, label: str) -> None:
+    content = path.read_text(encoding="utf-8")
+    if content.count(start) != 1 or content.count(end) != 1:
+        raise SystemExit(f"Integration safety check failed for {label}: range anchors are not unique in {path}")
+    begin = content.index(start)
+    finish = content.index(end, begin + len(start))
+    if finish <= begin:
+        raise SystemExit(f"Integration safety check failed for {label}: end anchor precedes start in {path}")
+    path.write_text(content[:begin] + content[finish:], encoding="utf-8")
+
+
+def replace_expected(path: Path, old: str, new: str, expected: int, label: str) -> None:
+    content = path.read_text(encoding="utf-8")
+    count = content.count(old)
+    if count != expected:
+        raise SystemExit(f"Integration safety check failed for {label}: expected {expected} anchors, found {count} in {path}")
+    path.write_text(content.replace(old, new), encoding="utf-8")
+
+
 replace_once(
     ROOT / "build.gradle.kts",
     r'''    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
@@ -521,6 +540,161 @@ replace_once(
     'ifBlank { "en,vi" } ?: "en,vi"',
     "legacy language preference fallback",
 )
+
+
+
+# Remove video backgrounds while preserving static photo backgrounds and their
+# crop, zoom, position, dimming, and blur controls.
+KEYBOARD_DIR = APP / "src/main/java/com/expressive/keyboard"
+APPEARANCE = KEYBOARD_DIR / "SettingsAppearance.kt"
+KEY_UI = KEYBOARD_DIR / "KeyboardUi.kt"
+KEY_PALETTE = KEYBOARD_DIR / "KeyPalette.kt"
+THEME_UI = KEYBOARD_DIR / "ThemeUi.kt"
+SETTINGS_COMPONENTS = KEYBOARD_DIR / "SettingsComponents.kt"
+VIDEO_IMPL = KEYBOARD_DIR / "KeyboardVideo.kt"
+
+replace_once(
+    KEY_PALETTE,
+    "fun rememberBackgroundBitmap(version: Long, video: Boolean = false, fileName: String = KeyboardPrefs.BG_IMAGE_FILENAME): ImageBitmap? {",
+    "fun rememberBackgroundBitmap(version: Long, fileName: String = KeyboardPrefs.BG_IMAGE_FILENAME): ImageBitmap? {",
+    "make background bitmap loader image-only",
+)
+replace_once(
+    KEY_PALETTE,
+    "val state = androidx.compose.runtime.key(version, video, fileName) { produceState<ImageBitmap?>(null) {",
+    "val state = androidx.compose.runtime.key(version, fileName) { produceState<ImageBitmap?>(null) {",
+    "remove video from background bitmap cache key",
+)
+replace_once(
+    KEY_PALETTE,
+    "                if (video) return@runCatching readBackgroundVideoFrame(context)\n",
+    "",
+    "remove video frame decoder call",
+)
+replace_expected(
+    THEME_UI,
+    "rememberBackgroundBitmap(settings.bgImageVersion, settings.hasBackgroundVideo)",
+    "rememberBackgroundBitmap(settings.bgImageVersion)",
+    2,
+    "update theme image previews",
+)
+replace_once(
+    SETTINGS_COMPONENTS,
+    "rememberBackgroundBitmap(settings.bgImageVersion, settings.hasBackgroundVideo)",
+    "rememberBackgroundBitmap(settings.bgImageVersion)",
+    "update style preview background",
+)
+replace_once(
+    SETTINGS,
+    "    val bgIsVideo: Boolean = false,\n",
+    "",
+    "remove video background preference field",
+)
+replace_once(
+    SETTINGS,
+    "    val hasBackgroundVideo: Boolean get() = hasBackgroundImage && bgIsVideo\n",
+    "",
+    "remove video background state property",
+)
+replace_once(
+    SETTINGS,
+    '            bgIsVideo = p.getBoolean("bg_is_video", false),\n',
+    "",
+    "remove video background preference loading",
+)
+replace_once(
+    SETTINGS,
+    "    fun setBackgroundImage(context: Context, video: Boolean) {\n        edit(context) {\n            putLong(\"bg_image_version\", System.currentTimeMillis())\n            putBoolean(\"bg_is_video\", video)\n        }\n        File(context.filesDir, if (video) BG_IMAGE_FILENAME else BG_VIDEO_FILENAME).delete()\n    }",
+    "    fun setBackgroundImage(context: Context) {\n        edit(context) {\n            putLong(\"bg_image_version\", System.currentTimeMillis())\n            remove(\"bg_is_video\")\n        }\n        File(context.filesDir, BG_VIDEO_FILENAME).delete()\n    }",
+    "make background selection image-only",
+)
+replace_once(
+    APPEARANCE,
+    """                    when {
+                        type?.startsWith("video/") != true && importBackground(context, uri) -> {
+                            KeyboardPrefs.setBackgroundImage(context, video = false)
+                            true
+                        }
+                        type?.startsWith("image/") != true && importBackgroundVideo(context, uri) -> {
+                            KeyboardPrefs.setBackgroundImage(context, video = true)
+                            true
+                        }
+                        else -> false
+                    }""",
+    '                    type?.startsWith("image/") == true && importBackground(context, uri)',
+    "accept static images only for keyboard background",
+)
+replace_once(
+    APPEARANCE,
+    'tr("Не удалось открыть фото или видео")',
+    'tr("Не удалось открыть фото")',
+    "image-only background error message",
+)
+replace_once(
+    APPEARANCE,
+    '"Фото или видео из галереи"',
+    '"Фото из галереи"',
+    "image-only background picker subtitle",
+)
+replace_once(
+    APPEARANCE,
+    'bgLauncher.launch(arrayOf("image/*", "video/*"))',
+    'bgLauncher.launch(arrayOf("image/*"))',
+    "image-only background picker filter",
+)
+replace_once(
+    APPEARANCE,
+    "                val video = settings.hasBackgroundVideo\n                val image = if (video) null else rememberBackgroundBitmap(settings.bgImageVersion)\n                if (video || image != null) {",
+    "                val image = rememberBackgroundBitmap(settings.bgImageVersion)\n                if (image != null) {",
+    "remove video preview state",
+)
+replace_once(
+    APPEARANCE,
+    "                        if (video) KeyboardVideo(settings, Modifier.matchParentSize(), alpha)\n                        else if (image != null) KeyboardPhoto(image, settings, Modifier.matchParentSize(), alpha)",
+    "                        KeyboardPhoto(image, settings, Modifier.matchParentSize(), alpha)",
+    "render static photo preview",
+)
+replace_once(
+    APPEARANCE,
+    """                if (!video) {
+                    ToggleItem(Icons.Rounded.BlurOn, "Статическое размытие фото", null, settings.staticPhotoBlur) {
+                        KeyboardPrefs.edit(context) { putBoolean("static_photo_blur", it) }
+                    }
+                }
+                if (!video && (settings.staticPhotoBlur || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)) {""",
+    """                ToggleItem(Icons.Rounded.BlurOn, "Статическое размытие фото", null, settings.staticPhotoBlur) {
+                    KeyboardPrefs.edit(context) { putBoolean("static_photo_blur", it) }
+                }
+                if (settings.staticPhotoBlur || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {""",
+    "preserve photo blur controls without video branches",
+)
+replace_once(
+    KEY_UI,
+    "                bgIsVideo = false,\n",
+    "",
+    "remove embedded preview video preference",
+)
+replace_once(
+    KEY_UI,
+    """        val video = !embedded && settings.hasBackgroundVideo
+        val image = if (!embedded && settings.hasBackgroundImage && (!video || skin?.usesGlass == true)) {
+            rememberBackgroundBitmap(settings.bgImageVersion, video)
+        } else null
+        val hasMedia = video || image != null""",
+    """        val image = if (!embedded && settings.hasBackgroundImage) {
+            rememberBackgroundBitmap(settings.bgImageVersion)
+        } else null
+        val hasMedia = image != null""",
+    "render only image background in keyboard",
+)
+replace_once(
+    KEY_UI,
+    "                            if (video) KeyboardVideo(settings, Modifier.matchParentSize(), bgAlpha)\n                            else if (image != null) KeyboardPhoto(image, settings, Modifier.matchParentSize(), bgAlpha)",
+    "                            if (image != null) KeyboardPhoto(image, settings, Modifier.matchParentSize(), bgAlpha)",
+    "remove video player from keyboard background",
+)
+if VIDEO_IMPL.exists():
+    VIDEO_IMPL.unlink()
 
 video_tools = ROOT / "tools/video"
 if video_tools.exists():
