@@ -84,6 +84,7 @@ jobs:
           cp "$RUNNER_TEMP/upstream-viettelex/iOS/KeyboardTests/Fixtures/retro-english-eval.txt" "$GITHUB_WORKSPACE/iOS/KeyboardTests/Fixtures/"
 
           python3 -m py_compile scripts/keyboardlab_integrate.py
+          export VIETTELEX_SOURCE="$RUNNER_TEMP/upstream-viettelex"
           python3 scripts/keyboardlab_integrate.py
 
       - name: Persist imported source in the integration branch
