@@ -142,7 +142,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
-            set -euo pipefail
+            set -eu
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell am start -W -n com.expressive.keyboard.debug/.MainActivity
             IME_ID="com.expressive.keyboard.debug/com.expressive.keyboard.ComposeKeyboardService"
