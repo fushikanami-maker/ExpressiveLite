@@ -155,8 +155,6 @@ private class Mod(val plugin: KeyboardPlugin) {
     val httpTimes = ArrayDeque<Long>()
     /** Оформление, заданное на лету (kb.setSkin). */
     var skin: KeyboardSkin? = null
-    /** Время последних запросов kb.ai — не больше 10 в минуту. */
-    val aiTimes = ArrayDeque<Long>()
     /** Звуки, которые мод сейчас играет (kb.playAudio). */
     val players = HashMap<Int, ModVoice>()
     val accessAt = HashMap<String, Long>()
@@ -1686,29 +1684,6 @@ object ScriptHost {
             need(m, "launch")
             val i = ctx.packageManager.getLaunchIntentForPackage(str(a, 0)) ?: return@def false
             start(i)
-        }
-
-        // --- ИИ по ключу пользователя (Gemini, Claude, OpenAI, Groq — что настроено)
-        def(kb, "ai") { a ->
-            need(m, "ai")
-            val o = opts(a, 0)
-            val cb = a.getOrNull(1).scriptFunction()
-            val promptText = o["prompt"]?.toString() ?: throw IllegalArgumentException("ai: нужно prompt")
-            val now = SystemClock.uptimeMillis()
-            while (m.aiTimes.isNotEmpty() && now - m.aiTimes.first() > 60_000L) m.aiTimes.removeFirst()
-            require(m.aiTimes.size < 10) { "ai: не больше 10 запросов в минуту" }
-            m.aiTimes.addLast(now)
-            val st = KeyboardPrefs.current(ctx)
-            val keys = AiKeys.of(st)
-            val lang = (b()?.scriptLanguage() ?: "en").substringBefore('-')
-            io.launch {
-                val r = AiFix.run(ctx, o["text"]?.toString().orEmpty().take(8000), keys, lang, AiTask.CUSTOM, promptText.take(4000))
-                withContext(Dispatchers.Main) {
-                    if (cb == null || mods[id] !== m) return@withContext
-                    exec(m, CALL_BUDGET_MS) { m.runtime.call(cb, arrayOf(r.exceptionOrNull()?.message, r.getOrNull()?.first)) }
-                }
-            }
-            Unit
         }
 
         // --- словарь и подсказки клавиатуры

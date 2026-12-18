@@ -1415,11 +1415,10 @@ class ComposeKeyboardService : InputMethodService(),
             val shortcut = if (word.isNotEmpty()) PluginRepository.shortcuts[shortcutKey] else null
             val personalShortcut = if (word.isNotEmpty() && shortcut == null) WordPredictorEngine.personalShortcuts[shortcutKey] else null
             val prev2 = if (flags.isPassword) "" else wordBeforePrevious(prev)
-            val ctxBefore = if (flags.isPassword) "" else contextBeforeWord(word)
             val extra = if (ScriptHost.has("suggest")) ScriptHost.suggestions(word, prev) else emptyList()
             val snap = withContext(Dispatchers.Default) {
                 val me = coroutineContext[Job]
-                WordPredictorEngine.predict(word, prev, u, lang, capNext, s.autoCorrectStrength, correct, touches, sys, previous2 = prev2, contextBefore = ctxBefore, cancelled = { me?.isActive == false })
+                WordPredictorEngine.predict(word, prev, u, lang, capNext, s.autoCorrectStrength, correct, touches, sys, previous2 = prev2, cancelled = { me?.isActive == false })
             } ?: return@launch
             val chips = snap.chips.toMutableList()
             if (extra.isNotEmpty()) {
