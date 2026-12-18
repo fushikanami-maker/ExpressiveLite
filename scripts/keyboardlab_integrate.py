@@ -552,6 +552,9 @@ import android.widget.FrameLayout
 class ImeSmokeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Start in Vietnamese so the UI smoke test exercises the Telex path from its first key.
+        getSharedPreferences("expressive_keyboard_v8_data", MODE_PRIVATE)
+            .edit().putString("last_language", "vi").apply()
         val input = EditText(this).apply {
             contentDescription = "ime-smoke-input"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -635,8 +638,8 @@ class TelexImeSmokeTest {
         tapKey("m")
         assertEquals("mm", input.text)
 
-        instrumentation.runOnMainSync { ImeSmokeActivity.currentInput?.text?.clear() }
-        device.waitForIdle()
+        tapKey("⌫")
+        tapKey("⌫")
         for (letter in "tieengs") tapKey(letter.toString())
         assertEquals("tiếng", input.text)
     }
