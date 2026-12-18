@@ -66,21 +66,13 @@ jobs:
         working-directory: upstream-viettelex/android
         run: |
           chmod +x gradlew
-          ./gradlew :telexcore:test \
-            --no-daemon \
-            --max-workers=2 \
-            -Dorg.gradle.java.home="$JAVA_HOME" \\
-            -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m"
+          ./gradlew :telexcore:test --no-daemon --max-workers=2 -Dorg.gradle.java.home="$JAVA_HOME" -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m"
 
       - name: Run Expressive Keyboard unit tests and build debug APK
         working-directory: upstream-expressive
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleDebug \
-            --no-daemon \
-            --max-workers=2 \
-            -Dorg.gradle.java.home="$JAVA_HOME" \\
-            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g"
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon --max-workers=2 -Dorg.gradle.java.home="$JAVA_HOME" -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g"
 
       - name: Verify debug APK signature and record size
         working-directory: upstream-expressive
