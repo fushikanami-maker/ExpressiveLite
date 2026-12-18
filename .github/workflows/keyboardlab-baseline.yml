@@ -56,6 +56,12 @@ jobs:
           git clone https://github.com/ptrinh/VietTelex.git upstream-viettelex
           git -C upstream-viettelex checkout 3921bbbc68466bfe8e1ff0cfa461f898760b2f55
 
+      - name: Normalize upstream Gradle settings for Linux CI
+        run: |
+          # The upstream Android project may carry a developer-local macOS Java path.
+          sed -i '/^org.gradle.java.home=/d' upstream-viettelex/android/gradle.properties
+          sed -i '/^org.gradle.java.home=/d' upstream-expressive/gradle.properties
+
       - name: Run VietTelex core regression tests
         working-directory: upstream-viettelex/android
         run: |
@@ -63,6 +69,7 @@ jobs:
           ./gradlew :telexcore:test \
             --no-daemon \
             --max-workers=2 \
+            -Dorg.gradle.java.home="$JAVA_HOME" \\
             -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m"
 
       - name: Run Expressive Keyboard unit tests and build debug APK
@@ -72,6 +79,7 @@ jobs:
           ./gradlew testDebugUnitTest assembleDebug \
             --no-daemon \
             --max-workers=2 \
+            -Dorg.gradle.java.home="$JAVA_HOME" \\
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g"
 
       - name: Verify debug APK signature and record size
