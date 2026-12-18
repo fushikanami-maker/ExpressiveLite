@@ -106,25 +106,61 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew :telexcore:test testDebugUnitTest assembleDebug --no-daemon --max-workers=2 -Dorg.gradle.java.home="$JAVA_HOME" -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g"
+          ./gradlew :telexcore:test testDebugUnitTest assembleDebug assembleRelease --no-daemon --max-workers=2 -Dorg.gradle.java.home="$JAVA_HOME" -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g"
 
-      - name: Verify APK signature and calculate checksum
+      - name: Verify debug and release APK signatures and checksums
         shell: bash
         run: |
           set -euo pipefail
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
-          sha256sum "$APK"
-          ls -lh "$APK"
+          for APK in \
+            "app/build/outputs/apk/debug/app-debug.apk" \
+            "app/build/outputs/apk/release/app-release.apk"; do
+            test -s "$APK"
+            echo "===== $APK ====="
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+            sha256sum "$APK"
+            ls -lh "$APK"
+          done
 
-      - name: Upload APK and test reports
+      - name: Enable KVM for Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Install and activate IME on Android 8.1
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 27
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -W -n com.expressive.keyboard.debug/.MainActivity
+            IME_ID="com.expressive.keyboard.debug/com.expressive.keyboard.ComposeKeyboardService"
+            adb shell ime enable "$IME_ID"
+            adb shell ime set "$IME_ID"
+            CURRENT_IME="$(adb shell settings get secure default_input_method | tr -d '\r')"
+            echo "Selected IME: $CURRENT_IME"
+            echo "$CURRENT_IME" | grep -F "$IME_ID"
+            adb shell dumpsys input_method | grep -F "$IME_ID"
+
+      - name: Upload APKs and test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: expressive-viettelex-debug
+          name: expressive-viettelex-apks
           path: |
             app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
             app/build/reports/tests/testDebugUnitTest/
             telexcore/build/reports/tests/test/
           if-no-files-found: warn
