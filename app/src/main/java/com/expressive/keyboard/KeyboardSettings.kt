@@ -365,7 +365,7 @@ data class KeyboardSettings(
     // --- языки и подсказки ---
     val languages: String = "en,vi",              // включённые языки по порядку
     val autoCorrectStrength: String = "NORMAL",   // SAFE — только уверенные исправления | NORMAL — как Gboard
-    val dictAutoDownload: Boolean = true,         // скачивать словарь языка при включении
+    val dictAutoDownload: Boolean = false,         // скачивать словарь языка при включении
     val punctuationKeys: Boolean = true,          // «,» и «.» по бокам пробела, как в Gboard
     val spaceLeftKey: String = "",                // своя клавиша слева от пробела на буквах: "" — нет
     val spaceRightKey: String = "",               // …и справа
@@ -728,9 +728,9 @@ object KeyboardPrefs {
             incognito = p.getBoolean("incognito", false),
             skinPlugin = p.getString("skin_plugin", "") ?: "",
             skinOptions = p.getString("skin_options", "") ?: "",
-            languages = p.getString("languages", "en,vi")?.ifBlank { "ru,en" } ?: "ru,en",
+            languages = p.getString("languages", "en,vi")?.ifBlank { "en,vi" } ?: "en,vi",
             autoCorrectStrength = p.getString("auto_correct_strength", "NORMAL") ?: "NORMAL",
-            dictAutoDownload = p.getBoolean("dict_auto_download", true),
+            dictAutoDownload = p.getBoolean("dict_auto_download", false),
             punctuationKeys = p.getBoolean("punctuation_keys", true),
             spaceLeftKey = p.getString("space_left_key", "") ?: "",
             spaceRightKey = p.getString("space_right_key", "") ?: "",
