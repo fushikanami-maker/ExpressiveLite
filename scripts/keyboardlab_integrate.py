@@ -64,6 +64,22 @@ replace_once(
 )
 
 replace_once(
+    APP / "build.gradle.kts",
+    "        minSdk = 26\n",
+    "        minSdk = 26\n        testInstrumentationRunner = \\"androidx.test.runner.AndroidJUnitRunner\\"\\n",
+    "configure Android IME smoke tests",
+)
+replace_once(
+    APP / "build.gradle.kts",
+    '    testImplementation("junit:junit:4.13.2")\n',
+    '    testImplementation("junit:junit:4.13.2")\n' +
+    '    androidTestImplementation("androidx.test:runner:1.6.2")\n' +
+    '    androidTestImplementation("androidx.test.ext:junit:1.2.1")\n' +
+    '    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")\n',
+    "add Android IME instrumentation dependencies",
+)
+
+replace_once(
     LANGUAGES,
     r'''    fun enabled(settings: KeyboardSettings): List<KeyboardLanguage> {
         applyUserLayouts(settings.langLayouts)
@@ -79,6 +95,12 @@ replace_once(
     }''',
     "restrict selectable languages",
 )
+legacy_telex_marker = "\n// ----------------------------------------------------------------------------- Telex\n"
+legacy_telex_source = LANGUAGES.read_text(encoding="utf-8")
+if legacy_telex_source.count(legacy_telex_marker) != 1:
+    raise SystemExit("Legacy Telex marker is missing or duplicated")
+LANGUAGES.write_text(legacy_telex_source[:legacy_telex_source.index(legacy_telex_marker)].rstrip() + "\n", encoding="utf-8")
+
 replace_once(
     SETTINGS,
     'val languages: String = "ru,en"',
@@ -95,7 +117,7 @@ replace_once(
 replace_once(
     SERVICE,
     "package com.expressive.keyboard\n",
-    "package com.expressive.keyboard\n\nimport com.viettelex.telexcore.TelexAction\nimport com.viettelex.telexcore.TelexEngine\n",
+    "package com.expressive.keyboard\n\nimport com.viettelex.telexcore.TelexEngine\n",
     "import Telex engine",
 )
 replace_once(
@@ -104,6 +126,23 @@ replace_once(
     '    private var rawComposing = ""\n    private var telexEngine = newTelexEngine()',
     "create IME Telex state",
 )
+telex_input_path = APP / "src/main/java/com/expressive/keyboard/TelexInput.kt"
+telex_input_path.write_text(r'''package com.expressive.keyboard
+
+import com.viettelex.telexcore.TelexAction
+import com.viettelex.telexcore.TelexEngine
+
+/** Passthrough can also mean an unchanged key was consumed; detect acceptance from engine state. */
+internal data class TelexFeedUpdate(val accepted: Boolean, val action: TelexAction, val composed: String)
+
+internal fun feedTelexInput(engine: TelexEngine, text: String): TelexFeedUpdate {
+    val before = engine.rawKeystrokes.length
+    var action: TelexAction = TelexAction.None
+    text.forEach { action = engine.feed(it) }
+    return TelexFeedUpdate(engine.rawKeystrokes.length > before, action, engine.composed)
+}
+''', encoding="utf-8")
+
 replace_once(
     SERVICE,
     "    private fun composeRaw(c: Composer, raw: String): String = when (c) {",
@@ -122,7 +161,7 @@ replace_once(
 replace_once(
     SERVICE,
     "        Composer.TELEX -> Telex.compose(raw)",
-    "        Composer.TELEX -> if (raw == telexEngine.rawKeystrokes) telexEngine.composed else Telex.compose(raw)",
+    "        Composer.TELEX -> error(\"Vietnamese input must use TelexEngine\")",
     "use stateful Telex output",
 )
 
@@ -174,10 +213,30 @@ replace_once(
 replace_once(
     SERVICE,
     r'''            if (comp != Composer.NONE) {
-                // слово собирается из нажатых клавиш: ㅎㅏㄴ → 한, tieengs → tiếng
-                if (composeRaw(comp, rawComposing) != composing) rawComposing = composing
-                rawComposing += text
-                icSetComposing(ic, composeRaw(comp, rawComposing))
+                if (comp == Composer.TELEX) {
+                    if (telexEngine.rawKeystrokes != rawComposing || telexEngine.composed != composing) {
+                        val replay = rawComposing
+                        resetTelexEngine()
+                        replay.forEach { telexEngine.feed(it) }
+                    }
+                    // Passthrough may mean this key was accepted unchanged ("m"), or not consumed
+                    // (a non-ASCII long-press key). Check core state; never append an accepted key twice.
+                    val update = feedTelexInput(telexEngine, text)
+                    if (!update.accepted) {
+                        val prefix = telexEngine.commitText(autoRestore = false)
+                        icCommit(ic, prefix + text)
+                        rawComposing = ""
+                        resetTelexEngine()
+                        schedulePredictions()
+                        return
+                    }
+                    rawComposing = telexEngine.rawKeystrokes
+                    icSetComposing(ic, update.composed)
+                } else {
+                    if (composeRaw(comp, rawComposing) != composing) rawComposing = composing
+                    rawComposing += text
+                    icSetComposing(ic, composeRaw(comp, rawComposing))
+                }
             } else {''',
     r'''            if (comp != Composer.NONE) {
                 if (comp == Composer.TELEX) {
@@ -398,26 +457,60 @@ replace_once(
     "recovery engine reset",
 )
 
+legacy_telex_test = APP / "src/test/java/com/expressive/keyboard/TelexTest.kt"
+if legacy_telex_test.exists():
+    legacy_telex_test.unlink()
+
 test_path = APP / "src/test/java/com/expressive/keyboard/VietTelexIntegrationTest.kt"
 test_path.parent.mkdir(parents=True, exist_ok=True)
 test_path.write_text(r'''package com.expressive.keyboard
 
+import com.viettelex.telexcore.TelexAction
 import com.viettelex.telexcore.TelexEngine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VietTelexIntegrationTest {
     @Test
-    fun telexComposesVietnamese() {
+    fun unchangedAsciiKeyIsAcceptedOnce() {
         val engine = TelexEngine()
-        "tieengs".forEach { engine.feed(it) }
+        val update = feedTelexInput(engine, "m")
+        assertTrue(update.accepted)
+        assertEquals(TelexAction.Passthrough, update.action)
+        assertEquals("m", update.composed)
+        assertEquals("m", engine.commitText(autoRestore = false))
+    }
+
+    @Test
+    fun repeatedPlainLettersAreNotDuplicatedOrDropped() {
+        val engine = TelexEngine()
+        val displayed = "mmmm".map { feedTelexInput(engine, it.toString()).composed }
+        assertEquals(listOf("m", "mm", "mmm", "mmmm"), displayed)
+    }
+
+    @Test
+    fun unsupportedUnicodeKeyIsNotClaimedByTheCore() {
+        val engine = TelexEngine()
+        val update = feedTelexInput(engine, "ă")
+        assertFalse(update.accepted)
+        assertEquals("", update.composed)
+        assertEquals("", engine.rawKeystrokes)
+    }
+
+    @Test
+    fun telexComposesVietnameseThroughTheImeAdapter() {
+        val engine = TelexEngine()
+        "tieengs".forEach { feedTelexInput(engine, it.toString()) }
+        assertEquals("tiếng", engine.composed)
         assertEquals("tiếng", engine.commitText(autoRestore = true))
     }
 
     @Test
     fun plainEnglishIsRestoredAtWordBoundary() {
         val engine = TelexEngine().apply { contextualEnglish = true }
-        "hello".forEach { engine.feed(it) }
+        "hello".forEach { feedTelexInput(engine, it.toString()) }
         assertEquals("hello", engine.commitText(autoRestore = true, boundary = ' '))
     }
 
@@ -425,6 +518,127 @@ class VietTelexIntegrationTest {
     fun keyboardExposesOnlyEnglishAndVietnamese() {
         val settings = KeyboardSettings(languages = "ru,en,fr")
         assertEquals(listOf("en", "vi"), Languages.enabled(settings).map { it.id })
+    }
+}
+''', encoding="utf-8")
+
+debug_manifest = APP / "src/debug/AndroidManifest.xml"
+debug_manifest.parent.mkdir(parents=True, exist_ok=True)
+debug_manifest.write_text(r'''<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".ImeSmokeActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+    </application>
+</manifest>
+''', encoding="utf-8")
+
+debug_activity = APP / "src/debug/java/com/expressive/keyboard/ImeSmokeActivity.kt"
+debug_activity.parent.mkdir(parents=True, exist_ok=True)
+debug_activity.write_text(r'''package com.expressive.keyboard
+
+import android.app.Activity
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+
+/** Debug-only text field used to exercise the real IME through UIAutomator. */
+class ImeSmokeActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val input = EditText(this).apply {
+            contentDescription = "ime-smoke-input"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            textSize = 20f
+            setSingleLine(false)
+            gravity = Gravity.TOP or Gravity.START
+        }
+        currentInput = input
+        setContentView(FrameLayout(this).apply {
+            setPadding(24, 24, 24, 24)
+            addView(input, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+        })
+        window.setSoftInputMode(
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        )
+        input.requestFocus()
+        input.postDelayed({
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                .showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+        }, 250)
+    }
+
+    override fun onDestroy() {
+        currentInput = null
+        super.onDestroy()
+    }
+
+    companion object {
+        @Volatile var currentInput: EditText? = null
+    }
+}
+''', encoding="utf-8")
+
+android_test = APP / "src/androidTest/java/com/expressive/keyboard/TelexImeSmokeTest.kt"
+android_test.parent.mkdir(parents=True, exist_ok=True)
+android_test.write_text(r'''package com.expressive.keyboard
+
+import android.content.Intent
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class TelexImeSmokeTest {
+    @Test
+    fun actualKeyboardTypesMOnceAndComposesVietnamese() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val device = UiDevice.getInstance(instrumentation)
+        context.startActivity(Intent(context, ImeSmokeActivity::class.java).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        ))
+
+        val input = device.wait(Until.findObject(By.desc("ime-smoke-input")), 10_000)
+        assertNotNull("Smoke-test EditText did not appear", input)
+        assertTrue("The software keyboard did not expose the m key",
+            device.wait(Until.hasObject(By.text("m")), 10_000))
+
+        fun tapKey(label: String) {
+            val key = device.findObjects(By.text(label))
+                .filter { it.visibleBounds.top > input!!.visibleBounds.top }
+                .maxByOrNull { it.visibleBounds.centerY() }
+            assertNotNull("IME key not found: $label", key)
+            key!!.click()
+            device.waitForIdle()
+        }
+
+        tapKey("m")
+        assertEquals("m", input!!.text)
+        tapKey("m")
+        assertEquals("mm", input.text)
+
+        instrumentation.runOnMainSync { ImeSmokeActivity.currentInput?.text?.clear() }
+        device.waitForIdle()
+        for (letter in "tieengs") tapKey(letter.toString())
+        assertEquals("tiếng", input.text)
     }
 }
 ''', encoding="utf-8")
@@ -1270,5 +1484,8 @@ cut_range(
 )
 
 print("Removed remaining GIF and NeuralLM references; retained offline swipe decoder and lexical/bigram prediction.")
+
+if "Telex.compose(" in SERVICE.read_text(encoding="utf-8") or "object Telex" in LANGUAGES.read_text(encoding="utf-8"):
+    raise SystemExit("Legacy Telex implementation/reference must not be present; use telexcore only")
 
 print("Removed AI and GIF; retained swipe, local voice cleanup, voice, clipboard, emoji and photo themes.")
