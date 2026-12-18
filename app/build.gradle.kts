@@ -22,6 +22,7 @@ android {
     defaultConfig {
         applicationId = "com.expressive.keyboard"
         minSdk = 26
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 35
         versionCode = 44
         versionName = "11.3.2"
@@ -272,4 +273,7 @@ dependencies {
 
 
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }

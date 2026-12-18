@@ -6,7 +6,6 @@
 
 package com.expressive.keyboard
 
-import com.viettelex.telexcore.TelexAction
 import com.viettelex.telexcore.TelexEngine
 
 import android.Manifest
@@ -1568,7 +1567,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     private fun composeRaw(c: Composer, raw: String): String = when (c) {
         Composer.HANGUL -> Hangul.compose(raw)
-        Composer.TELEX -> if (raw == telexEngine.rawKeystrokes) telexEngine.composed else Telex.compose(raw)
+        Composer.TELEX -> error("Vietnamese input must use TelexEngine")
         Composer.KANA -> Kana.compose(raw)
         Composer.ETHIOPIC -> Ethiopic.compose(raw)
         Composer.BANGLA_PHONETIC -> BanglaPhonetic.compose(raw)
@@ -1661,9 +1660,10 @@ class ComposeKeyboardService : InputMethodService(),
                         resetTelexEngine()
                         replay.forEach { telexEngine.feed(it) }
                     }
-                    var passthrough = false
-                    text.forEach { if (telexEngine.feed(it) == TelexAction.Passthrough) passthrough = true }
-                    if (passthrough) {
+                    // Passthrough may mean this key was accepted unchanged ("m"), or not consumed
+                    // (a non-ASCII long-press key). Check core state; never append an accepted key twice.
+                    val update = feedTelexInput(telexEngine, text)
+                    if (!update.accepted) {
                         val prefix = telexEngine.commitText(autoRestore = false)
                         icCommit(ic, prefix + text)
                         rawComposing = ""
@@ -1672,7 +1672,7 @@ class ComposeKeyboardService : InputMethodService(),
                         return
                     }
                     rawComposing = telexEngine.rawKeystrokes
-                    icSetComposing(ic, telexEngine.composed)
+                    icSetComposing(ic, update.composed)
                 } else {
                     if (composeRaw(comp, rawComposing) != composing) rawComposing = composing
                     rawComposing += text
