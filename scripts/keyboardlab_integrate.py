@@ -988,12 +988,6 @@ replace_once(
     '"dynamic_zones", "voice_cleanup", "tools_button"',
     "register local cleanup preference",
 )
-replace_once(
-    SERVICE_PATH,
-    "        if ((!s.aiVoiceCleanup && !rambler) || flags.isPassword || committed.trim().split(' ').size < (if (rambler) 2 else 3)) return\n        val keys = AiKeys.of(s)\n        val llm = AiFix.hasLlm(keys)\n",
-    "        if ((!s.voiceCleanup && !rambler) || flags.isPassword || committed.trim().split(' ').size < (if (rambler) 2 else 3)) return\n",
-    "remove AI from voice cleanup preference",
-)
 
 # Remove AI/GIF preferences and settings UI while retaining clipboard history,
 # screenshot import and ordinary text translation settings.
