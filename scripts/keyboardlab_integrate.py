@@ -1166,4 +1166,73 @@ if test_root.exists():
         if "AiFix" in test_text or "AiProvider" in test_text or "AiTask" in test_text:
             test_file.unlink()
 
+
+# Remove residual preview-only GIF actions and the final NeuralLM scoring hooks.
+THEME_STUDIO = KEYBOARD_DIR / "ThemeStudioCanvas.kt"
+WORD_PREDICTOR = KEYBOARD_DIR / "WordPredictor.kt"
+
+replace_once(
+    THEME_STUDIO,
+    "                    ActivePanel.GIF_SEARCH -> studioState.gifQuery = (studioState.gifQuery + text).take(60)\n",
+    "",
+    "remove GIF search typing from theme preview",
+)
+replace_once(
+    THEME_STUDIO,
+    "                    ActivePanel.GIF_SEARCH -> studioState.gifQuery = dropLastCodePoint(studioState.gifQuery)\n",
+    "",
+    "remove GIF search backspace from theme preview",
+)
+replace_once(
+    THEME_STUDIO,
+    "                        if (studioState.panel == ActivePanel.EMOJI_SEARCH) {\n                            studioState.panel = ActivePanel.EMOJI\n                        } else if (studioState.panel == ActivePanel.GIF_SEARCH) {\n                            studioState.panel = ActivePanel.GIF\n                        } else {\n                            appendText(\"\\n\")\n                        }\n",
+    "                        if (studioState.panel == ActivePanel.EMOJI_SEARCH) {\n                            studioState.panel = ActivePanel.EMOJI\n                        } else {\n                            appendText(\"\\n\")\n                        }\n",
+    "remove GIF Enter handling from theme preview",
+)
+replace_once(
+    THEME_STUDIO,
+    "            override fun commitGif(gif: TenorGifResult) = Unit\n",
+    "",
+    "remove GIF commit adapter from theme preview",
+)
+
+replace_once(
+    WORD_PREDICTOR,
+    "    private val neuralContextLocal = ThreadLocal<String>()\n    private val neuralScorerLocal = ThreadLocal<((String) -> Float)?>()\n    private val useNeuralInContextLocal = ThreadLocal<Boolean>()\n",
+    "",
+    "remove neural context thread-local state",
+)
+replace_once(
+    WORD_PREDICTOR,
+    "        // Не применяем NeuralLM при проверке уже известных слов (rareWordFix / realWordFix),\n        // чтобы слова из BERT-словаря не вытесняли валидные склонения/спряжения, разбитые на ##-токены.\n        if (useNeuralInContextLocal.get() == true) {\n            neuralScorerLocal.get()?.let { scorer ->\n                bonus += (scorer(w) * 0.55f).coerceAtMost(3.2f)\n            }\n        }\n",
+    "",
+    "remove neural correction scoring",
+)
+replace_once(
+    WORD_PREDICTOR,
+    "        val fix = typoFix(lang, lower)\n            ?: if (isKnown(lower, lang)) {\n                useNeuralInContextLocal.set(false)\n                try {\n                    rareWordFix(lower, lang, strength, prev, t) ?: realWordFix(lower, lang, strength, prev, t)\n                } finally {\n                    useNeuralInContextLocal.set(true)\n                }\n            } else {\n                useNeuralInContextLocal.set(true)\n                correctionLower(lower, lang, strength, prev, t)\n            }\n",
+    "        val fix = typoFix(lang, lower)\n            ?: if (isKnown(lower, lang)) {\n                rareWordFix(lower, lang, strength, prev, t) ?: realWordFix(lower, lang, strength, prev, t)\n            } else {\n                correctionLower(lower, lang, strength, prev, t)\n            }\n",
+    "remove neural flags from auto-correction",
+)
+replace_once(
+    WORD_PREDICTOR,
+    "        val neuralCtx = contextBefore.ifBlank { listOf(previous2, previous).filter { it.isNotBlank() }.joinToString(\" \") }\n        neuralContextLocal.set(neuralCtx)\n        neuralScorerLocal.set(if (neuralCtx.isNotBlank()) NeuralLM.contextScorer(neuralCtx, lang) else null)\n        useNeuralInContextLocal.set(true)\n",
+    "",
+    "remove ruBERT setup from prediction",
+)
+replace_once(
+    WORD_PREDICTOR,
+    "            neuralContextLocal.set(null)\n            neuralScorerLocal.set(null)\n            useNeuralInContextLocal.set(false)\n",
+    "",
+    "remove ruBERT cleanup from prediction",
+)
+replace_once(
+    WORD_PREDICTOR,
+    "            // нейросеть ruBERT-tiny2 (русский + английский): понимает контекст всего предложения и падежи.\n            // У новых пользователей (пока нет своих биграмм) даём ей больший вес, чтобы подсказки сразу были умными.\n            val neuralCtx = neuralContextLocal.get().orEmpty().ifBlank { listOf(p2, prev).filter { it.isNotBlank() }.joinToString(\" \") }\n            if (neuralCtx.isNotBlank() && NeuralLM.isReady() && NeuralLM.supports(lang)) {\n                val neuralScale = if (userBigrams.size < 30) 1.55f else 1.20f\n                NeuralLM.predictNext(neuralCtx, lang, limit = 6).forEachIndexed { idx, (w, pts) ->\n                    addScore(w, pts * neuralScale + (1.4f - idx * 0.16f).coerceAtLeast(0f))\n                }\n            }\n",
+    "",
+    "remove ruBERT next-word suggestions while retaining lexical and bigram predictions",
+)
+
+print("Removed remaining GIF and NeuralLM references; retained offline swipe decoder and lexical/bigram prediction.")
+
 print("Removed AI and GIF; retained swipe, local voice cleanup, voice, clipboard, emoji and photo themes.")
