@@ -478,6 +478,23 @@ dictionary_dir.mkdir(parents=True, exist_ok=True)
 )
 print(f"Generated offline Vietnamese dictionary: {len(vietnamese_words)} words")
 
+# Keep the upstream dictionaries available to JVM regression tests without
+# packaging unsupported languages into the installed application.
+test_dictionary_dir = APP / "src/test/resources/dict"
+if test_dictionary_dir.exists():
+    shutil.rmtree(test_dictionary_dir)
+shutil.copytree(dictionary_dir, test_dictionary_dir)
+
+test_sources = APP / "src/test/java/com/expressive/keyboard"
+for test_file in test_sources.glob("*.kt"):
+    source = test_file.read_text(encoding="utf-8")
+    updated = source.replace(
+        "src/main/assets/dict/",
+        "src/test/resources/dict/",
+    )
+    if updated != source:
+        test_file.write_text(updated, encoding="utf-8")
+
 # Keep only dictionaries needed by the two supported layouts.
 for item in dictionary_dir.iterdir():
     if not item.name.startswith(("en", "vi")):
