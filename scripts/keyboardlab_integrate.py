@@ -1233,6 +1233,42 @@ replace_once(
     "remove ruBERT next-word suggestions while retaining lexical and bigram predictions",
 )
 
+
+# Remove final AI-only references outside the keyboard toolbar: Gemini Nano
+# availability constants, plugin-provided generative AI API and context capture.
+replace_once(
+    SERVICE_PATH,
+    "            val ctxBefore = if (flags.isPassword) \"\" else contextBeforeWord(word)\n",
+    "",
+    "remove obsolete neural context extraction call",
+)
+replace_once(
+    SERVICE_PATH,
+    "                WordPredictorEngine.predict(word, prev, u, lang, capNext, s.autoCorrectStrength, correct, touches, sys, previous2 = prev2, contextBefore = ctxBefore, cancelled = { me?.isActive == false })\n",
+    "                WordPredictorEngine.predict(word, prev, u, lang, capNext, s.autoCorrectStrength, correct, touches, sys, previous2 = prev2, cancelled = { me?.isActive == false })\n",
+    "remove obsolete contextBefore predictor argument",
+)
+for feature_line in (
+    "internal const val FEATURE_AVAILABLE = com.google.mlkit.genai.common.FeatureStatus.AVAILABLE\n",
+    "internal const val FEATURE_DOWNLOADABLE = com.google.mlkit.genai.common.FeatureStatus.DOWNLOADABLE\n",
+    "internal const val FEATURE_DOWNLOADING = com.google.mlkit.genai.common.FeatureStatus.DOWNLOADING\n",
+):
+    replace_once(MAIN_ACTIVITY, feature_line, "", "remove Gemini Nano availability constant")
+
+SCRIPT_ENGINE = KEYBOARD_DIR / "ScriptEngine.kt"
+replace_once(
+    SCRIPT_ENGINE,
+    "    /** Время последних запросов kb.ai — не больше 10 в минуту. */\n    val aiTimes = ArrayDeque<Long>()\n",
+    "",
+    "remove plugin AI rate limiter state",
+)
+cut_range(
+    SCRIPT_ENGINE,
+    "        // --- ИИ по ключу пользователя (Gemini, Claude, OpenAI, Groq — что настроено)\n",
+    "        // --- словарь и подсказки клавиатуры\n",
+    "remove generative AI JavaScript plugin API",
+)
+
 print("Removed remaining GIF and NeuralLM references; retained offline swipe decoder and lexical/bigram prediction.")
 
 print("Removed AI and GIF; retained swipe, local voice cleanup, voice, clipboard, emoji and photo themes.")
