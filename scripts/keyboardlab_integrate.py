@@ -904,6 +904,13 @@ replace_once(UI, "        target.panel == ActivePanel.GIF ||\n", "", "remove GIF
 replace_once(UI, "                ActivePanel.GIF -> GifPanel(state, actions, settings, palette, font)\n", "", "remove GIF panel renderer")
 
 # Service no longer has AI/GIF text buffers or command routes.
+replace_once(
+    SERVICE_PATH,
+    '            "AI_FIX" -> aiFix()\\n',
+    '            "AI_FIX" -> togglePanel(ActivePanel.VOICE)\\n',
+    "map legacy AI long-press action to voice input",
+)
+
 for old_line, label in (
     ("            ActivePanel.GIF_SEARCH -> kb.gifQuery\n", "GIF text getter"),
     ("            ActivePanel.AI_PROMPT -> kb.aiPrompt\n", "AI prompt getter"),
@@ -914,7 +921,6 @@ for old_line, label in (
     ("        if (next == ActivePanel.GIF_SEARCH) {\n            kb.gifQuery = \"\"\n            kb.symbolsPage = 0\n        }\n", "GIF query reset"),
     ("        if (next == ActivePanel.AI_PROMPT) {\n            kb.aiPrompt = \"\"\n            kb.symbolsPage = 0\n        }\n", "AI prompt reset"),
     ('            "gif" -> ActivePanel.GIF\n', "script GIF panel route"),
-    ("            \"AI_FIX\" -> aiFix()\n", "legacy space AI fix"),
 ):
     replace_once(SERVICE_PATH, old_line, "", f"remove {label}")
 replace_expected(SERVICE_PATH, "        clearAiUndo()\n", "", 3, "remove AI undo clearing calls")
@@ -935,6 +941,20 @@ cut_range(
     "    override fun commitGif(gif: TenorGifResult) {",
     "\n}\n\n/**\n * Невидимая поверхность",
     "remove GIF attachment insertion",
+)
+
+replace_once(
+    SERVICE_PATH,
+    "        val s = settings\\n        val keys = AiKeys.of(s)\\n        if (voice.listening || kb.panel == ActivePanel.VOICE) voice.stop()\\n",
+    "        if (voice.listening || kb.panel == ActivePanel.VOICE) voice.stop()\\n",
+    "remove the last AI key reference from Rambler",
+)
+
+replace_once(
+    STATE,
+    "/** Удержание микрофона: Rambler — диктовка без спешки, ИИ убирает «э-э», повторы и оговорки. */",
+    "/** Удержание микрофона: Rambler — непрерывная диктовка с локальной очисткой речи. */",
+    "update local dictation help text",
 )
 
 # Dictation remains available. Optional cleanup runs only on device and never
