@@ -78,6 +78,11 @@ jobs:
           cp -a "$RUNNER_TEMP/upstream-viettelex/android/telexcore" "$GITHUB_WORKSPACE/telexcore"
           cp "$RUNNER_TEMP/upstream-viettelex/LICENSE" "$GITHUB_WORKSPACE/telexcore/LICENSE-VietTelex.txt"
 
+          # These Kotlin parity tests intentionally share the upstream iOS fixtures.
+          mkdir -p "$GITHUB_WORKSPACE/iOS/KeyboardTests/Fixtures"
+          cp "$RUNNER_TEMP/upstream-viettelex/iOS/KeyboardTests/Fixtures/frequency-english-parity.txt" "$GITHUB_WORKSPACE/iOS/KeyboardTests/Fixtures/"
+          cp "$RUNNER_TEMP/upstream-viettelex/iOS/KeyboardTests/Fixtures/retro-english-eval.txt" "$GITHUB_WORKSPACE/iOS/KeyboardTests/Fixtures/"
+
           python3 -m py_compile scripts/keyboardlab_integrate.py
           python3 scripts/keyboardlab_integrate.py
 
