@@ -217,9 +217,6 @@ object WordPredictorEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors)
     private var saveJob: Job? = null
     private val glideCache = ConcurrentHashMap<String, List<Pair<String, Float>>>()
-    private val neuralContextLocal = ThreadLocal<String>()
-    private val neuralScorerLocal = ThreadLocal<((String) -> Float)?>()
-    private val useNeuralInContextLocal = ThreadLocal<Boolean>()
 
     /** Система просит память, а клавиатура скрыта: сбрасываем то, что пересчитается само. */
     fun trimMemory() {
@@ -1649,13 +1646,6 @@ object WordPredictorEngine {
             triBonus > 0f -> triBonus
             else -> biBonus
         }
-        // Не применяем NeuralLM при проверке уже известных слов (rareWordFix / realWordFix),
-        // чтобы слова из BERT-словаря не вытесняли валидные склонения/спряжения, разбитые на ##-токены.
-        if (useNeuralInContextLocal.get() == true) {
-            neuralScorerLocal.get()?.let { scorer ->
-                bonus += (scorer(w) * 0.55f).coerceAtMost(3.2f)
-            }
-        }
         return bonus
     }
 
@@ -2066,14 +2056,8 @@ object WordPredictorEngine {
         // частая ошибка написания («пожалуста», «извени») — сразу, если вы сами так не пишете
         val fix = typoFix(lang, lower)
             ?: if (isKnown(lower, lang)) {
-                useNeuralInContextLocal.set(false)
-                try {
-                    rareWordFix(lower, lang, strength, prev, t) ?: realWordFix(lower, lang, strength, prev, t)
-                } finally {
-                    useNeuralInContextLocal.set(true)
-                }
+                rareWordFix(lower, lang, strength, prev, t) ?: realWordFix(lower, lang, strength, prev, t)
             } else {
-                useNeuralInContextLocal.set(true)
                 correctionLower(lower, lang, strength, prev, t)
             }
         fix ?: return null
@@ -2299,10 +2283,6 @@ object WordPredictorEngine {
     ): PredictionSnapshot? {
         cancelCheck.set(cancelled)
         prev2Local.set(previous2.trim().lowercase())
-        val neuralCtx = contextBefore.ifBlank { listOf(previous2, previous).filter { it.isNotBlank() }.joinToString(" ") }
-        neuralContextLocal.set(neuralCtx)
-        neuralScorerLocal.set(if (neuralCtx.isNotBlank()) NeuralLM.contextScorer(neuralCtx, lang) else null)
-        useNeuralInContextLocal.set(true)
         return try {
             predictInner(word, previous, undo, lang, capitalizeNext, strength, autoCorrect, touches, sys, wholeWord)
         } catch (_: Cancelled) {
@@ -2310,9 +2290,6 @@ object WordPredictorEngine {
         } finally {
             cancelCheck.set(null)
             prev2Local.set("")
-            neuralContextLocal.set(null)
-            neuralScorerLocal.set(null)
-            useNeuralInContextLocal.set(false)
         }
     }
 
@@ -2502,15 +2479,6 @@ object WordPredictorEngine {
             biModel?.next(prev)?.take(10)?.forEachIndexed { idx, w ->
                 val c = biModel.cost(prev, w).takeIf { it >= 0f } ?: (3.0f + idx * 0.4f)
                 addScore(w, (Typo.ctxCap - c).coerceAtLeast(0.3f) * 1.15f + (0.7f - idx * 0.06f).coerceAtLeast(0f))
-            }
-            // нейросеть ruBERT-tiny2 (русский + английский): понимает контекст всего предложения и падежи.
-            // У новых пользователей (пока нет своих биграмм) даём ей больший вес, чтобы подсказки сразу были умными.
-            val neuralCtx = neuralContextLocal.get().orEmpty().ifBlank { listOf(p2, prev).filter { it.isNotBlank() }.joinToString(" ") }
-            if (neuralCtx.isNotBlank() && NeuralLM.isReady() && NeuralLM.supports(lang)) {
-                val neuralScale = if (userBigrams.size < 30) 1.55f else 1.20f
-                NeuralLM.predictNext(neuralCtx, lang, limit = 6).forEachIndexed { idx, (w, pts) ->
-                    addScore(w, pts * neuralScale + (1.4f - idx * 0.16f).coerceAtLeast(0f))
-                }
             }
             scored.entries.sortedByDescending { it.value }.take(3).forEach { (w, _) ->
                 set.add(properCase(lang, w))

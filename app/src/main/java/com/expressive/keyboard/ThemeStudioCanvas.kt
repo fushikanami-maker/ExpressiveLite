@@ -333,7 +333,6 @@ internal fun ThemeStudioCanvas(
             private fun appendText(text: String) {
                 when (studioState.panel) {
                     ActivePanel.EMOJI_SEARCH -> studioState.emojiQuery = (studioState.emojiQuery + text).take(60)
-                    ActivePanel.GIF_SEARCH -> studioState.gifQuery = (studioState.gifQuery + text).take(60)
                     ActivePanel.TRANSLATE -> {
                         val pos = studioState.translatorCursor.coerceIn(0, studioState.translatorInput.length)
                         val cur = studioState.translatorInput
@@ -349,7 +348,6 @@ internal fun ThemeStudioCanvas(
             private fun deleteOne() {
                 when (studioState.panel) {
                     ActivePanel.EMOJI_SEARCH -> studioState.emojiQuery = dropLastCodePoint(studioState.emojiQuery)
-                    ActivePanel.GIF_SEARCH -> studioState.gifQuery = dropLastCodePoint(studioState.gifQuery)
                     ActivePanel.TRANSLATE -> {
                         val pos = studioState.translatorCursor.coerceIn(0, studioState.translatorInput.length)
                         if (pos > 0) {
@@ -440,8 +438,6 @@ internal fun ThemeStudioCanvas(
                     KeyType.ENTER -> {
                         if (studioState.panel == ActivePanel.EMOJI_SEARCH) {
                             studioState.panel = ActivePanel.EMOJI
-                        } else if (studioState.panel == ActivePanel.GIF_SEARCH) {
-                            studioState.panel = ActivePanel.GIF
                         } else {
                             appendText("\n")
                         }
@@ -490,7 +486,6 @@ internal fun ThemeStudioCanvas(
             }
 
             override fun deleteBackward() = deleteOne()
-            override fun commitGif(gif: TenorGifResult) = Unit
 
             override fun headerMenu() {
                 if (studioState.panel != ActivePanel.KEYBOARD) {
