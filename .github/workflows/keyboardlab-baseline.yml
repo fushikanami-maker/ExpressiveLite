@@ -152,6 +152,7 @@ jobs:
             echo "Selected IME: $CURRENT_IME"
             echo "$CURRENT_IME" | grep -F "$IME_ID"
             adb shell dumpsys input_method | grep -F "$IME_ID"
+            ./gradlew connectedDebugAndroidTest --no-daemon --max-workers=2 -Dorg.gradle.java.home="$JAVA_HOME" -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m"
 
       - name: Upload APKs and test reports
         if: always()
