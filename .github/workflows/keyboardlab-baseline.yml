@@ -1,4 +1,5 @@
 name: KeyboardLab remote integration
+# CI source regeneration after isolating unsupported dictionaries to test resources.
 
 on:
   push:
